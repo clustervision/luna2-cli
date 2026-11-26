@@ -157,7 +157,7 @@ def test_a_cached_token_is_accepted_on_its_expiry_alone(home, monkeypatch):
     assert rest.get_token() == home.user_token.read_text()
 
 
-def test_an_expired_token_is_renewed_by_logging_in(home, monkeypatch):
+def test_an_expired_token_is_replaced_before_it_is_sent(home, monkeypatch):
     from luna.utils.rest import Rest
     _own_login(home)
     rest = Rest()
@@ -221,6 +221,7 @@ def test_login_writes_the_own_files_readable_by_the_owner_only(home, monkeypatch
     assert home.user_ini.exists()
     assert stat.S_IMODE(os.stat(home.user_ini).st_mode) == 0o600
     text = home.user_ini.read_text()
+    assert 'password' not in text.lower(), 'the password is used for the login and never written'
     assert 'username = alice' in text.lower() and 'endpoint = ctrl:7050' in text.lower(), \
         'the endpoint is copied from the controller ini so a person need not know it'
     assert 'secret_key' not in text.lower()

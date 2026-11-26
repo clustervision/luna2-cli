@@ -35,6 +35,7 @@ from typing import Callable
 from configparser import RawConfigParser
 import os
 import sys
+from getpass import getpass
 import requests
 from requests import Session
 from requests.adapters import HTTPAdapter
@@ -45,6 +46,9 @@ from luna.utils.log import Log
 from luna.utils.constant import INI_FILE, TOKEN_FILE, USER_INI_FILE, USER_TOKEN_FILE
 from luna.utils.message import Message
 from luna.utils.daemonlog import DaemonLog
+
+# What a daemon from before token renewal answers a renewal with.
+NO_RENEWAL = 'Username Is Required'
 
 
 class Rest():
@@ -134,7 +138,11 @@ class Rest():
             parser.read(ini_file)
             if parser.has_section('API'):
                 self.username, errors = self.get_option(parser, errors, 'API', 'USERNAME')
-                self.password, errors = self.get_option(parser, errors, 'API', 'PASSWORD')
+                if ini_file == INI_FILE:
+                    self.password, errors = self.get_option(parser, errors, 'API', 'PASSWORD')
+                else:
+                    # a person's own file holds no password: their token is renewed instead
+                    self.password = parser.get('API', 'PASSWORD', fallback=None)
                 # the signing key stays on the daemon; a client reads expiry unverified
                 self.secret_key = parser.get('API', 'SECRET_KEY', fallback=None)
                 protocol, errors = self.get_option(parser, errors, 'API', 'PROTOCOL')
@@ -172,14 +180,14 @@ class Rest():
     def send(self, method=None, url=None, **kwargs):
         """
         One request with the cached token. A 401 means the daemon no longer accepts the
-        token (expired on its clock, user disabled, key rotated): log in once and resend.
+        token (expired on its clock, user disabled, key rotated): renew or log in once and resend.
         The token is never inspected here beyond its expiry; the daemon decides.
         """
         extra = {'Content-Type': 'application/json'} if 'json' in kwargs else {}
         kwargs['headers'] = {'x-access-tokens': self.get_token(), **extra}
         response = self.request(getattr(self.session, method), method, url, **kwargs)
         if response.status_code == 401:
-            self.logger.debug('Token refused by the daemon, logging in again once.')
+            self.logger.debug('Token refused by the daemon, renewing or logging in again once.')
             kwargs['headers'] = {'x-access-tokens': self.token(), **extra}
             response = self.request(getattr(self.session, method), method, url, **kwargs)
         return response
@@ -245,10 +253,67 @@ class Rest():
         return response
 
 
+    def renew(self):
+        """
+        A person's own login: the token held is exchanged for a new one, so no password is
+        kept on disk. Output - the new token, or None with the password to log in with: the
+        stored one when no token is held or the daemon cannot renew, else the one asked for.
+        """
+        reason = 'You are not logged in'
+        if os.path.isfile(self.token_file):
+            daemon_url = f'{self.daemon}/token'
+            with open(self.token_file, 'r', encoding='utf-8') as handle:
+                held = handle.read().strip()
+            try:
+                call = self.request(self.session.post, 'post', daemon_url, json={'token': held},
+                                    stream=True, timeout=self.request_timeout, verify=self.security)
+                answer = call.json()
+            except requests.exceptions.ConnectionError:
+                Message().error_exit(f'Request Timeout while {daemon_url}')
+            except requests.exceptions.JSONDecodeError:
+                answer = {}
+            if 'token' in answer:
+                try:
+                    self.store_token(answer['token'])
+                except PermissionError as exp:
+                    Message().error_exit(str(exp))
+                self.forget_password()
+                return answer['token']
+            reason = answer.get('message') or 'Your login could not be renewed'
+            if reason != NO_RENEWAL:
+                self.password = None
+            reason = reason.replace(NO_RENEWAL, 'This daemon cannot renew a login')
+        if self.password:
+            return None
+        # a completion runs on the person's terminal and must not ask them anything
+        if not sys.stdin.isatty() or '_ARGCOMPLETE' in os.environ:
+            Message().error_exit(f'{reason}; run luna access login')
+        self.password = getpass(f'{reason}. Password for {self.username}: ')
+        return None
+
+    def forget_password(self):
+        """
+        A renewed login needs no password: one an earlier version left in the person's own
+        file is removed, and the rest of the file is kept.
+        """
+        parser = RawConfigParser()
+        parser.read(self.ini_file, encoding='utf-8')
+        if parser.remove_option('API', 'PASSWORD'):
+            temporary = f'{self.ini_file}.{os.getpid()}'
+            with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w', encoding='utf-8') as handle:
+                parser.write(handle)
+            os.replace(temporary, self.ini_file)
+        self.password = None
+
     def token(self):
         """
-        This method will fetch a valid token for further use.
+        This method will fetch a valid token for further use. A person's own login is
+        renewed first; the controller's account logs in with its password as before.
         """
+        if self.ini_file != INI_FILE:
+            renewed = self.renew()
+            if renewed:
+                return renewed
         data = {'username': self.username, 'password': self.password}
         daemon_url = f'{self.daemon}/token'
         self.logger.debug(f'Token URL => {daemon_url}')
@@ -302,7 +367,7 @@ class Rest():
         """
         This method will fetch a valid token for further use. Expiry is read from the token
         without verifying the signature: the key stays on the daemon, which is the only place
-        a token's validity is decided. A refused token is renewed by logging in again.
+        a token's validity is decided. A refused token is renewed, or replaced by logging in again.
         """
         response = False
         if os.path.isfile(self.token_file):
