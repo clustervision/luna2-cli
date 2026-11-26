@@ -455,7 +455,9 @@ def sortby(table: str) -> list:
             '_partscript_source', 'partscript',
             '_postscript_source', 'postscript',
             'provision_interface', 'provision_method', 'provision_fallback', 'tpm_uuid',
-            'tpm_pubkey', 'tpm_sha256', 'comment', 'macaddress'
+            'tpm_pubkey', 'tpm_sha256',
+            'owners', 'usergroups', 'access',
+            'comment'
         ],
         # the same blocks as 'node' above, in the same order, minus the fields a
         # group does not have. Reading one after the other should not feel like
@@ -470,7 +472,9 @@ def sortby(table: str) -> list:
             'roles', 'scripts', 'profiles',
             'install_mode', 'disklayout', 'osimage_filter', '_mounts_source', 'mounts',
             'prescript', 'partscript', 'postscript',
-            'provision_interface', 'provision_method', 'provision_fallback', 'comment'
+            'provision_interface', 'provision_method', 'provision_fallback',
+            'owners', 'usergroups', 'access',
+            'comment'
         ],
         'bmcsetup': [
             'name', 'userid', 'username', 'password', 'unmanaged_bmc_users',
@@ -519,7 +523,7 @@ def sortby(table: str) -> list:
             'owners', 'usergroups', 'access',
             'comment'
         ],
-        'otherdev': ['name', 'network', 'ipaddress', 'macaddress', 'comment'],
+        'otherdev': ['name', 'network', 'ipaddress', 'macaddress', 'owners', 'usergroups', 'access', 'comment'],
         'nodeinterface': [
             'interface', 'ipaddress', 'macaddress', 'network', 'mtu', 'options',
             'vlanid', 'vlan_parent',
@@ -551,7 +555,8 @@ def sortby(table: str) -> list:
         'osimagetag': [
             'osimage', 'name', 'kernelfile', 'initrdfile', 'imagefile', 'path', 'nodes', 'groups'
         ],
-        'route': ['name', 'destination', 'gateway', 'metric', 'device', 'comment', 'assigned'],
+        'route': ['name', 'destination', 'gateway', 'metric', 'device',
+                  'owners', 'usergroups', 'access', 'comment', 'assigned'],
         'user': [
             'name', 'username', 'source', 'external_id',
             'enabled', 'admin', 'delegate', 'password_set', 'usergroups',
@@ -576,10 +581,10 @@ def divider(table=None):
     # the bare name loses the divider exactly when a node overrides that field.
     node_blocks = ['info', 'osimagetag', 'cloud', 'unmanaged_bmc_users', 'service',
                    'profiles_digest', 'mounts', 'prescript', 'partscript',
-                   'postscript', 'comment']
+                   'postscript', 'tpm_sha256', 'access']
     group_blocks = ['info', 'osimagetag', 'routes', 'unmanaged_bmc_users', 'bootmenu',
                     'profiles', 'mounts', 'prescript', 'partscript', 'postscript',
-                    'comment']
+                    'provision_fallback', 'access']
     static = {
         # a cluster has no parent, so its fields never render with the ' *' marker
         'cluster': ['technical_contacts', 'mounts', 'ntp_server', 'createnode_macashost', 'user', 'access',
