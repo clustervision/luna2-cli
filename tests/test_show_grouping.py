@@ -23,7 +23,7 @@ feeling like one tool.
 
 import pytest
 
-from luna.utils.constant import divider, sortby
+from luna.utils.constant import GOVERNED_TABLES, divider, sortby
 
 
 def test_every_divider_is_a_field_that_exists_in_the_order():
@@ -103,3 +103,15 @@ def test_cluster_show_is_grouped():
                     'debug']
     assert fields[fields.index('createnode_macashost') + 1:] == [
         'security', 'user', 'owners', 'usergroups', 'access', 'debug']
+
+
+@pytest.mark.parametrize('table', GOVERNED_TABLES)
+def test_the_comment_follows_the_access_rows(table):
+    """
+    Who may touch a record reads as one block above the free-text comment, on
+    every governed table that lists both.
+    """
+    fields = sortby(table)
+    if 'comment' in fields:
+        assert fields.index('comment') > fields.index('access'), \
+            f'{table}: comment is listed above the access rows'
