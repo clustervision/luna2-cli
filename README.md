@@ -75,7 +75,10 @@ luna access chown osimage compute alice
 ```
 
 `luna access login` writes `~/.luna/luna.ini` and keeps a personal token beside it, so each
-person works under their own identity. `luna access logout` removes both.
+person works under their own identity. `luna access logout` removes both. Your password is
+not stored: the token is renewed as you work, for as long after the login as the daemon's
+`[API] RENEW` allows (7 days unless set), and after that `luna` asks for the password again
+or, where it cannot ask, tells you to run `luna access login`.
 
 ## Configuration
 

@@ -24,7 +24,7 @@ import requests
 from luna.utils.helper import Helper
 from luna.utils.log import Log
 from luna.utils.message import Message
-from luna.utils.rest import Rest
+from luna.utils.rest import Rest, INI_FILE, TOKEN_FILE
 
 
 DETAIL = "TypeError: unsupported operand type(s) for +: 'NoneType' and 'list' (utils/model.py:105)"
@@ -58,6 +58,8 @@ def install_session(monkeypatch, request):
         self.logger = logging.getLogger('luna2-cli-tests')
         self.daemon = 'https://daemon'
         self.username, self.password = 'user', 'password'
+        # the controller's account, as the real constructor sets it when nobody logged in
+        self.ini_file, self.token_file = INI_FILE, TOKEN_FILE
         self.request_timeout, self.security = 20, False
         self.session = types.SimpleNamespace(get=request, post=request)
 
@@ -111,6 +113,21 @@ def test_token_failure_uses_the_same_500_check(monkeypatch, capsys):
     install_session(monkeypatch, lambda *a, **k: answer())
     with pytest.raises(SystemExit):
         Rest().token()
+    assert capsys.readouterr().err == RENDERED
+
+
+def test_a_500_while_renewing_an_own_login_uses_the_same_500_check(monkeypatch, capsys, tmp_path):
+    """
+    A person's own login exchanges its token first; that call is checked like the login.
+    """
+    calls = []
+    install_session(monkeypatch, lambda url, **kwargs: calls.append(kwargs['json']) or answer())
+    (tmp_path / 'token').write_text('held-token')
+    rest = Rest()
+    rest.ini_file, rest.token_file = str(tmp_path / 'luna.ini'), str(tmp_path / 'token')
+    with pytest.raises(SystemExit):
+        rest.token()
+    assert calls == [{'token': 'held-token'}], 'the renewal answered 500 and nothing was sent after it'
     assert capsys.readouterr().err == RENDERED
 
 
