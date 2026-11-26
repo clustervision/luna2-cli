@@ -120,7 +120,8 @@ class Access():
 
     def login_access(self):
         """
-        Write the person's own credential file and fetch a token into their own cache.
+        Write the person's own credential file and fetch a token into their own cache. The
+        password is used for this login and never written.
         Root without a username keeps the controller's account rather than shadowing it.
         """
         username = self.args.get('username')
@@ -143,7 +144,7 @@ class Access():
         except (Error, UnicodeError):
             # An invalid old file must not prevent a fresh login.
             parser = RawConfigParser()
-        parser['API'] = {'USERNAME': username, 'PASSWORD': password, 'ENDPOINT': endpoint,
+        parser['API'] = {'USERNAME': username, 'ENDPOINT': endpoint,
                          'PROTOCOL': protocol, 'VERIFY_CERTIFICATE': verify}
         with open(ini_path, 'w', encoding='utf-8') as handle:
             parser.write(handle)
@@ -155,6 +156,7 @@ class Access():
             rest = Rest()
             if rest.ini_file != ini_path:
                 Message().error_exit(f'{ini_path} was written but is not the file in use')
+            rest.password = password
             rest.token()
         except SystemExit:
             # a refused login leaves the file as it was: every later command reads it first,
@@ -165,7 +167,7 @@ class Access():
                 with open(ini_path, 'w', encoding='utf-8') as handle:
                     handle.write(previous)
             raise
-        Message().show_success(f'Logged in as {username}; credentials in {ini_path}, token in {token_path}.')
+        Message().show_success(f'Logged in as {username}; login in {ini_path}, token in {token_path}. Your password is not stored.')
 
 
     def _controller_endpoint(self):
