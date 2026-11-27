@@ -16,8 +16,19 @@
 # Required project CI/CD variables: LOCATION, DEV_LOCATION, IPADDRESS, SSH_USER,
 # SSH_PASSWORD.
 #
+# RPM_REPO switches the RPM jobs on: the same wheel as the luna2-cli RPM, published into the
+# luna2 repositories. Its version is the wheel's major.minor, its release the pipeline's number.
+#
 
 include:
   - project: 'ClusterVision/gitlab-cicd-pipelines'
     file: '/pip-package-pipeline.yml'
     ref: 'main'
+    inputs:
+      RPM_REPO: "luna2"
+      RPM_SUMMARY: "Luna 2 command line"
+      # Where the stack and its users have always found the CLI.
+      RPM_LINKS: "/trinity/local/luna/cli=luna"
+      # The CLI's code loads with every library it imports. The installer makes the configuration
+      # directory before the first run; the command itself needs the installer's luna.ini.
+      RPM_CHECK: "mkdir -p /trinity/local/luna/cli/config && /trinity/local/python/bin/python3 -c 'import luna.cli'"
