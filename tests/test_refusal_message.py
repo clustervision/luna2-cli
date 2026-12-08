@@ -84,7 +84,7 @@ def _osimage(monkeypatch, answer):
 
 
 @pytest.mark.parametrize('verb, words', [('pack_osimage', 'not Packed'), ('updatecerts_osimage', 'certificates not updated'),
-                                         ('cancel_osimage', 'pack not cancelled')])
+                                         ('cancel_osimage', 'not cancelled')])
 def test_a_refused_osimage_job_says_why_in_words(monkeypatch, verb, words):
     osimage = _osimage(monkeypatch, _refused())
     with pytest.raises(SystemExit):

@@ -112,7 +112,7 @@ class OSImage():
         osimage_pack = osimage_args.add_parser('pack', help='Pack an OSImage')
         osimage_pack.add_argument('name', help='Name of the OSImage').completer = Helper().name_completer(self.table)
         osimage_pack.add_argument('-v', '--verbose', action='store_true', default=None, help='Verbose Mode')
-        osimage_cancel = osimage_args.add_parser('cancel', help='Cancel an in-flight OSImage pack')
+        osimage_cancel = osimage_args.add_parser('cancel', help='Cancel an in-flight OSImage pack or build')
         osimage_cancel.add_argument('name', help='Name of the OSImage').completer = Helper().name_completer(self.table)
         osimage_cancel.add_argument('-v', '--verbose', action='store_true', default=None, help='Verbose Mode')
         osimage_updatecerts = osimage_args.add_parser('updatecerts', help="Refresh the controller's RHSM CA certificates (/etc/rhsm/ca/) inside an OSImage")
@@ -363,8 +363,8 @@ class OSImage():
 
     def cancel_osimage(self):
         """
-        This method cancels an in-flight pack for an osimage: the daemon stops the
-        worker and clears its queue chain, so the image can be packed again.
+        This method cancels an in-flight pack or build for an osimage: for a pack the daemon
+        stops the worker and clears its queue chain, so the image can be packed again.
         """
         uri = f'config/{self.table}/{self.args["name"]}/_cancel'
         result = Rest().get_raw(uri)
@@ -372,7 +372,7 @@ class OSImage():
             http_response = result.json()
             Message().show_success(f'{http_response["message"]}')
             return True
-        Message().show_failed_exit(f'[ FAILED ] Image {self.args["name"]} pack not cancelled: {Helper().answer_message(result)}.')
+        Message().show_failed_exit(f'[ FAILED ] Image {self.args["name"]} not cancelled: {Helper().answer_message(result)}.')
         return False
 
 
