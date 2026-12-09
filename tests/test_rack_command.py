@@ -126,6 +126,14 @@ def test_every_option_has_a_help_text_and_every_verb_a_description():
         assert not missing, f'{verb}: {missing} have no help text'
 
 
+def test_force_and_tmp_are_long_only():
+    rack = _parser()._subparsers._group_actions[0].choices['rack']  # noqa: SLF001
+    for verb, parser in rack._subparsers._group_actions[0].choices.items():  # noqa: SLF001
+        for action in parser._actions:  # noqa: SLF001
+            if action.dest in ('force', 'tmp'):
+                assert action.option_strings == [f'--{action.dest}'], verb
+
+
 def test_without_a_verb_the_usage_and_the_choices_are_shown(daemon, capsys):
     _luna_rack()
     out = capsys.readouterr().out
@@ -254,7 +262,7 @@ def test_an_unreadable_rack_is_an_error_not_an_absence(daemon, capsys, status):
 
 
 def test_place_over_another_device_when_forced(daemon):
-    _luna_rack('place', 'node002', '-r', 'rack01', '-p', '1', '-f')
+    _luna_rack('place', 'node002', '-r', 'rack01', '-p', '1', '--force')
     assert len(daemon['requests']) == 1
 
 
@@ -329,8 +337,8 @@ def test_export_writes_the_file_lrack_writes(daemon, tmp_path, capsys):
     layout = _body({'rack01': RACK, 'inventory': INVENTORY})
     assert target.read_text(encoding='utf-8') == json.dumps(layout, indent=4) + '\n'
     assert capsys.readouterr().out == f'INFO :: exported to {target}\n'
-    assert _refused(capsys, 'export', str(target)) == f'ERROR :: {target} already exists; use -f/--force to overwrite\n'
-    _luna_rack('export', str(target), '-f', '-r', 'rack01')
+    assert _refused(capsys, 'export', str(target)) == f'ERROR :: {target} already exists; use --force to overwrite\n'
+    _luna_rack('export', str(target), '--force', '-r', 'rack01')
     assert json.loads(target.read_text(encoding='utf-8')) == _body({'rack01': RACK})
     capsys.readouterr()
     _luna_rack('export')
@@ -339,8 +347,12 @@ def test_export_writes_the_file_lrack_writes(daemon, tmp_path, capsys):
 
 
 def test_import_sends_back_what_export_wrote(daemon, tmp_path, capsys):
+    daemon['racks']['rack01'].update(owners='root', usergroups='ops', access='rwxr-x---')
     target = tmp_path / 'layout.json'
     _luna_rack('export', str(target))
+    exported = json.loads(target.read_text(encoding='utf-8'))['config']['rack']['rack01']
+    assert not {'owners', 'usergroups', 'access'} & set(exported)
+    assert exported == RACK
     capsys.readouterr()
     _luna_rack('import', str(target))
     assert daemon['requests'] == [('POST', 'inventory', _body({'inventory': INVENTORY})),
@@ -356,13 +368,13 @@ def test_import_refuses_a_layout_before_anything_is_sent(daemon, tmp_path, capsy
     target = tmp_path / 'layout.json'
     target.write_text(json.dumps(_body({'rack00': RACK, 'rack01': clash, 'inventory': INVENTORY})), encoding='utf-8')
     assert _refused(capsys, 'import', str(target)) == (
-        "ERROR :: rack01: node002 overlaps ['node001']; use -f/--force to override\n")
+        "ERROR :: rack01: node002 overlaps ['node001']; use --force to override\n")
     assert daemon['requests'] == []
-    _luna_rack('import', str(target), '-f')
+    _luna_rack('import', str(target), '--force')
     assert [request[1] for request in daemon['requests']] == ['inventory', 'rack00', 'rack01']
     daemon['requests'].clear()
     target.write_text(json.dumps(_body({'rack00': tall})), encoding='utf-8')
-    assert _refused(capsys, 'import', str(target), '-f') == (
+    assert _refused(capsys, 'import', str(target), '--force') == (
         'ERROR :: rack00: node003 (2U at U10) does not fit rack (size 10U); import declined\n')
     assert daemon['requests'] == []
 

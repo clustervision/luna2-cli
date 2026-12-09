@@ -7,6 +7,9 @@
                 "room": "hall-1",
                 "site": "ams",
                 "name": "rack01",
+                "owners": "root",
+                "usergroups": "ops",
+                "access": "rwxr-x---",
                 "devices": [
                     {"name": "node001", "type": "node", "vendor": "Supermicro", "orientation": "front", "height": 1, "position": 1},
                     {"name": "node002", "type": "node", "vendor": null, "orientation": "back", "height": 2, "position": 2},
@@ -20,6 +23,9 @@
                 "room": null,
                 "site": null,
                 "name": "rack02",
+                "owners": "root",
+                "usergroups": "ops",
+                "access": "rwxr-x---",
                 "devices": [
                     {"name": "controller1", "type": "controller", "vendor": null, "orientation": "front", "height": 2, "position": 1},
                     {"name": "node003", "type": "node", "vendor": null, "orientation": "front", "height": null, "position": 8}
@@ -31,6 +37,9 @@
                 "room": null,
                 "site": "ams",
                 "name": "r3",
+                "owners": "root",
+                "usergroups": "ops",
+                "access": "rwxr-x---",
                 "devices": []
             }
         }

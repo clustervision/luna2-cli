@@ -51,9 +51,10 @@ class Rack():
     }
     IMPORT_REFUSALS = {
         'fit': '{rack}: {name} ({height}U at U{start}) does not fit rack (size {size}U); import declined',
-        'overlap': '{rack}: {name} overlaps {clash}; use -f/--force to override',
+        'overlap': '{rack}: {name} overlaps {clash}; use --force to override',
     }
     MINIMUM = {'size': 1, 'position': 1, 'height': 0}
+    ACCESS_KEYS = ('owners', 'usergroups', 'access')
 
     def __init__(self, args=None, parser=None, subparsers=None):
         self.logger = Log.get_logger()
@@ -129,7 +130,7 @@ class Rack():
         rack_place.add_argument('-p', '--position', type=int, help='Starting U position (auto-stack into free slots when omitted)')
         rack_place.add_argument('-o', '--orientation', choices=['front', 'back'], help='Device orientation')
         rack_place.add_argument('-H', '--height', type=int, help='Override Device height in U')
-        rack_place.add_argument('-f', '--force', action='store_true', help='Override overlap warnings')
+        rack_place.add_argument('--force', action='store_true', help='Override overlap warnings')
         Helper().common_list_args(rack_place)
         rack_unplace = rack_args.add_parser('unplace', help='Remove Device(s) from their Rack',
                                             description='Remove Devices from their Rack, returning them to the pool.')
@@ -160,14 +161,14 @@ class Rack():
                         'and nothing else of the cluster.')
         rack_export.add_argument('file', nargs='?', help='File Path (STDOUT if omitted)')
         rack_export.add_argument('-r', '--rack', help='Limit export to a single Rack').completer = Helper().name_completer(self.table)
-        rack_export.add_argument('-f', '--force', action='store_true', help='Overwrite existing export file')
+        rack_export.add_argument('--force', action='store_true', help='Overwrite existing export file')
         Helper().common_list_args(rack_export)
         rack_import = rack_args.add_parser(
             'import', help='Import Rack layout from a JSON FILE',
             description='Import Rack layout (and inventory) from a JSON file and apply it. The file is the one '
                         'rack export writes; nothing else of the cluster changes.')
         rack_import.add_argument('file', help='File Path')
-        rack_import.add_argument('-f', '--force', action='store_true', help='Allow overlap on import')
+        rack_import.add_argument('--force', action='store_true', help='Allow overlap on import')
         Helper().common_list_args(rack_import)
         return parser
 
@@ -468,7 +469,8 @@ class Rack():
         This method export the rack layout as JSON.
         """
         scope, target = self.args['rack'], self.args['file']
-        layout = dict(self.get_racks(scope))
+        layout = {name: {key: value for key, value in rack.items() if key not in self.ACCESS_KEYS}
+                  for name, rack in self.get_racks(scope).items()}
         if scope and not layout:
             self.error_exit(f'rack {scope} not found')
         if not scope:
@@ -479,7 +481,7 @@ class Rack():
         if target in [None, '-']:
             return Message().show_success(text)
         if os.path.exists(target) and not self.args['force']:
-            self.error_exit(f'{target} already exists; use -f/--force to overwrite')
+            self.error_exit(f'{target} already exists; use --force to overwrite')
         with open(target, 'w', encoding='utf-8') as handle:
             handle.write(text + '\n')
         return self.info(f'exported to {target}')
