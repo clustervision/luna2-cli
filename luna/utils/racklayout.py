@@ -56,8 +56,9 @@ def rack_size(rack: dict) -> int:
 
 
 def device_height(device: dict) -> int:
-    """Height of a device in U."""
-    return int(device.get('height') or DEFAULT_HEIGHT)
+    """Height of a device in U; 0 is a height (a 0U PDU), only a missing one defaults."""
+    height = device.get('height')
+    return DEFAULT_HEIGHT if height is None else int(height)
 
 
 def used(rack: dict) -> int:
@@ -79,9 +80,10 @@ def occupancy(devices: list, ignore: tuple | list | set = ()) -> dict:
 
 def find_free(slots: dict, height: int, size: int, order: str | None) -> int | None:
     """First free run of `height` U, following the numbering order of the rack."""
-    starts = range(1, size - height + 2)
+    span = max(height, 1)  # a 0U device still sits at a U inside the rack
+    starts = range(1, size - span + 2)
     if order == 'descending':
-        starts = range(size - height + 1, 0, -1)
+        starts = range(size - span + 1, 0, -1)
     for start in starts:
         if all((start + offset) not in slots for offset in range(height)):
             return start
@@ -91,7 +93,7 @@ def find_free(slots: dict, height: int, size: int, order: str | None) -> int | N
 def claim(slots: dict, device: dict, start: int, height: int, size: int, force: bool = False) -> None:
     """Book the U positions of a device in `slots`, or refuse it."""
     units = range(start, start + height)
-    if start < 1 or start + height - 1 > size:
+    if start < 1 or start + max(height, 1) - 1 > size:
         raise Refused('fit', device['name'], start, height)
     clash = sorted({slots[unit]['name'] for unit in units if unit in slots})
     if clash and not force:

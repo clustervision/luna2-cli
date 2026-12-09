@@ -46,6 +46,8 @@ def test_occupancy_maps_every_u_of_a_placed_device():
     ([4], 2, 4, 'descending', 2),
     ([1, 2, 3, 4], 1, 4, 'ascending', None),
     ([], 5, 4, None, None),
+    ([1], 0, 4, 'ascending', 1),
+    ([], 0, 4, 'descending', 4),
 ])
 def test_find_free_follows_the_numbering_order(taken, height, size, order, start):
     assert racklayout.find_free(dict.fromkeys(taken, {}), height, size, order) == start
@@ -60,6 +62,7 @@ def test_find_free_follows_the_numbering_order(taken, height, size, order, start
     (4, 2, False, 'overlap'),
     (4, 2, True, None),
     (5, 0, False, None),
+    (11, 0, False, 'fit'),
 ])
 def test_claim_refuses_what_does_not_fit_or_overlaps(start, height, force, refusal):
     slots = {5: _device('placed', 5)}
