@@ -29,6 +29,9 @@ __maintainer__  = "Sumit Sharma"
 __email__       = "sumit.sharma@clustervision.com"
 __status__      = "Development"
 
+import re
+import sys
+from string import hexdigits
 from textwrap import wrap
 from base64 import b64encode
 from multiprocessing import Process
@@ -64,6 +67,10 @@ class Control():
         'identify': 'Switch On the identification LED of Node(s)',
         'noidentify': 'Switch Off the identification LED of Node(s)',
     }
+
+    redfish_entry = re.compile(r'\[(?P<log>[^\]]*)\] id=(?P<id>\S+)(?: created=(?P<created>\S+))?'
+                               r'(?: severity=(?P<severity>\S+))?(?: name=(?P<name>.*?))?'
+                               r'(?: message=(?P<message>.*))?')
 
     def __init__(self, args=None, parser=None, subparsers=None):
         self.logger = Log.get_logger()
@@ -110,12 +117,23 @@ class Control():
             action_parser = power_menu.add_parser(action, help=self.action_help[action], description=self.action_help[action], usage='%(prog)s [-h] [-v] [-g GROUP] [-r RACK] [-a] [node|hostlist]')
             action_parser.add_argument('-v', '--verbose', action='store_true', default=None, help='Verbose Mode')
             self.target_arguments(action_parser)
-        sel_parser = control_args.add_parser('sel', help='Sel Operations')
+        sel_parser = control_args.add_parser('sel', help='System Event Log (SEL) Operations')
         sel_menu = sel_parser.add_subparsers(dest='action')
+        sel_help = {
+            'list': ('List All SEL Entries of One or More Nodes', 'node|hostlist',
+                     'Node Name or Node Hostlist, e.g. node[001-004] or node001,node002'),
+            'clear': ('Clear All SEL Entries of One or More Nodes', 'node|hostlist',
+                      'Node Name or Node Hostlist, e.g. node[001-004] or node001,node002')
+        }
         for action in actions('sel'):
-            action_parser = sel_menu.add_parser(action, help=f'Node(s) {action.capitalize()}', usage='%(prog)s [-h] [-v] [node|hostlist]')
+            action_help, target, target_help = sel_help.get(
+                action, (f'Node(s) {action.capitalize()}', '[node|hostlist]', 'Node Name or Node Hostlist'))
+            flags = '[-h] [-R] [-v]' if action == 'list' else '[-h] [-v]'
+            action_parser = sel_menu.add_parser(action, help=action_help, description=f'{action_help}.', usage=f'%(prog)s {flags} {target}')
+            if action == 'list':
+                action_parser.add_argument('-R', '--raw', action='store_true', default=None, help='JSON output: a list of SEL entries for a single node, an object by node name for a hostlist. An empty log is [], a failing node goes to stderr with exit code 1')
             action_parser.add_argument('-v', '--verbose', action='store_true', default=None, help='Verbose Mode')
-            action_parser.add_argument('node', help='Node Name or Node Hostlist').completer = Helper().name_completer("node")
+            action_parser.add_argument('node', help=target_help).completer = Helper().name_completer("node")
         chassis_parser = control_args.add_parser('chassis', help='Chassis Operations', description=f'Chassis Operations on a Node, a Node Hostlist, every Node of Groups or Racks, or every Node of the cluster. {self.target_help}', epilog='Example: luna control chassis identify -g compute-group')
         chassis_menu = chassis_parser.add_subparsers(dest='action')
         for action in actions('chassis'):
@@ -212,31 +230,26 @@ class Control():
         if self.args['system'] in ('power', 'chassis'):
             self.resolve_targets()
         hostlist = Helper().get_hostlist(self.args['node'])
+        sel_list = self.args['system'] == 'sel' and self.args['action'] == 'list'
+        if sel_list and self.args.get('raw') and len(hostlist) > 1:
+            return self.sel_raw_hostlist(hostlist)
         if len(hostlist) == 1:
-            uri = f'{self.route}/action/{self.args["system"]}'
-            uri = f'{uri}/{self.args["node"]}/_{self.args["action"]}'
-            self.logger.debug(f'URI => {uri}')
-            response = Rest().get_raw(uri, timeout=self.action_timeout)
-            self.logger.debug(f'HTTP STATUS => {response.status_code}')
-            self.logger.debug(f'HTTP Response => {response.content}')
-            # status = True if response.status_code == [200, 204] else False
-            if response.content:
-                content = response.json()
-                if 'control' in content.keys():
-                    message = content['control'][self.args['system']]
-                elif 'message' in content.keys():
-                    message = content['message']
-                else:
-                    message = 'NO message received'
-            else:
-                message = self.args['action']
-            if message is None:
-                # a daemon that got nothing back from the BMC answers null here
-                message = 'NO message received'
-            if len(message) >= 50:
+            message = self.node_action(self.args['node'])
+            events = None
+            if sel_list:
+                entries, events, is_log = self.sel_log(message)
+                message = '\n'.join(entries)
+                if self.args.get('raw'):
+                    if not is_log:
+                        Message().error_exit(message, 1)
+                    return Presenter().show_json(entries if events else [])
+            elif len(message) >= 50:
                 message = '\n'.join(wrap(message, width=50))
 
             title = f"<< Control {self.args['system']} Node {self.args['action']} >>".title()
+            if events:
+                title = f"<< Control Sel Node {self.args['node']} List >>"
+                return Presenter().show_table(title, *events)
             fields = ["Node Name", "Status"]
             rows = [self.args['node'], message]
             response = Presenter().show_table_col(title, fields, rows)
@@ -273,6 +286,104 @@ class Control():
             finally:
                 control_process.terminate()
         return response
+
+
+    def node_action(self, node):
+        """
+        This method sends the action for one node and returns what the daemon said.
+        """
+        uri = f'{self.route}/action/{self.args["system"]}'
+        uri = f'{uri}/{node}/_{self.args["action"]}'
+        self.logger.debug(f'URI => {uri}')
+        response = Rest().get_raw(uri, timeout=self.action_timeout)
+        self.logger.debug(f'HTTP STATUS => {response.status_code}')
+        self.logger.debug(f'HTTP Response => {response.content}')
+        # status = True if response.status_code == [200, 204] else False
+        if response.content:
+            content = response.json()
+            if 'control' in content.keys():
+                message = content['control'][self.args['system']]
+            elif 'message' in content.keys():
+                message = content['message']
+            else:
+                message = 'NO message received'
+        else:
+            message = self.args['action']
+        if message is None:
+            # a daemon that got nothing back from the BMC answers null here
+            message = 'NO message received'
+        return message
+
+
+    def sel_log(self, message):
+        """
+        This method splits the answer to sel list into its entries and their fields,
+        and says whether the answer is a log at all: an empty log is one, a failure is not.
+        """
+        # the daemon joins the log entries with ;;
+        entries = [entry.strip() for entry in message.split(';;') if entry.strip()]
+        events = self.sel_events(entries) or self.redfish_events(entries)
+        empty = entries == ['elist'] or (entries and all(entry.endswith('] no log entries') for entry in entries))
+        return entries, events, bool(events or empty)
+
+
+    def sel_raw_hostlist(self, nodes):
+        """
+        This method prints the SEL of every node as one JSON object by node name.
+        The hostlist request does not return the entries, so each node is asked on
+        its own. A node without a log goes to stderr and makes the exit code 1.
+        """
+        logs, failed = {}, False
+        for node in nodes:
+            entries, events, is_log = self.sel_log(self.node_action(node))
+            if is_log:
+                logs[node] = entries if events else []
+            else:
+                failed = True
+                Message().show_error(f"{node}: {' '.join(entries)}")
+        Presenter().show_json(logs)
+        if failed:
+            sys.exit(1)
+        return True
+
+
+    def sel_events(self, entries):
+        """
+        This method splits the entries of an IPMI log into their fields. A log in
+        any other form gives nothing.
+        """
+        events = []
+        if not entries:
+            return None
+        for entry in entries:
+            event = [field.strip() for field in entry.split('|')]
+            # six fields, and a seventh when the entry carries a sensor reading
+            if not 2 <= len(event) <= 7 or not event[0] or not set(event[0]) <= set(hexdigits):
+                return None
+            if len(event) < 6:
+                # an OEM record is a number and a text
+                event = [event[0], '', '', '', ' | '.join(event[1:]), '']
+            event[5:] = [' | '.join(event[5:])]
+            events.append(event)
+        return ['ID', 'Date', 'Time', 'Sensor', 'Event', 'State'], events
+
+
+    def redfish_events(self, entries):
+        """
+        This method splits the entries of a Redfish log into their fields, as
+        the daemon writes them. A log in any other form gives nothing.
+        """
+        events = [self.redfish_entry.fullmatch(entry) for entry in entries]
+        if not entries or not all(events):
+            return None
+        columns = {'Log': 'log', 'ID': 'id', 'Created': 'created', 'Severity': 'severity',
+                   'Name': 'name', 'Message': 'message'}
+        # a column that says the same on every row, or repeats the ID, is left out
+        if len({event['log'] for event in events}) == 1:
+            del columns['Log']
+        if all(event['name'] in (None, f"Log Entry {event['id']}") for event in events):
+            del columns['Name']
+        return list(columns), [[event[key] or '' for key in columns.values()] for event in events]
 
 
     def redfish_action(self):
