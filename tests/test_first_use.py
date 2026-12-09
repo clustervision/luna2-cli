@@ -51,3 +51,20 @@ def test_first_use_copies_a_file_the_package_carries(monkeypatch):
     assert len(copies) == 1
     assert os.path.dirname(copies[0]) == PACKAGE_DIR
     assert os.path.isfile(copies[0])
+
+
+def test_first_use_creates_the_directory_it_copies_into(monkeypatch):
+    """
+    The directory made on first use is the one the default is copied into.
+    """
+    made = []
+    targets = []
+    # Nothing may exist, be created or be written on the machine running the test.
+    monkeypatch.setattr(os.path, 'exists', lambda path: False)
+    monkeypatch.setattr(os, 'makedirs', lambda path, *args, **kwargs: made.append(path))
+    monkeypatch.setattr(shutil, 'copy2', lambda source, target: targets.append(target))
+
+    runpy.run_path(os.path.join(PACKAGE_DIR, '__init__.py'))
+
+    assert len(targets) == 1
+    assert os.path.dirname(targets[0]) in made
