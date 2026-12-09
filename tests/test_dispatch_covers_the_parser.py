@@ -287,3 +287,26 @@ def test_every_dispatchable_verb_has_a_method_to_run(filename):
         missing.append(verb)
     assert not missing, (f'{filename}: {missing} dispatch to a method that does not '
                          f'exist - typing them raises AttributeError')
+
+
+def test_the_cancel_help_names_the_build_as_well_as_the_pack():
+    """
+    The daemon stops a pack and, without one, a create that a builder is still
+    building. The summary an operator reads in `luna osimage -h` has to say both.
+    """
+    import logging
+    from argparse import ArgumentParser
+
+    import luna.utils.log as luna_log
+    from luna.osimage import OSImage
+    luna_log.Log._Log__logger = logging.getLogger('luna2-cli-tests')  # noqa: SLF001
+
+    parser = ArgumentParser(prog='luna')
+    subparsers = parser.add_subparsers(dest='command')
+    OSImage(parser=parser, subparsers=subparsers)
+    verbs = subparsers.choices['osimage']._subparsers._group_actions[0]  # noqa: SLF001
+    listed = {action.dest: action.help for action in verbs._choices_actions}  # noqa: SLF001
+    assert 'cancel' in listed, 'osimage has a cancel verb'
+    summary = listed['cancel'].lower()
+    assert 'pack' in summary
+    assert 'build' in summary or 'create' in summary, f'the help covers the pack only: {listed["cancel"]!r}'

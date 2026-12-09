@@ -15,7 +15,7 @@ on any host that can reach the daemon.
 - Node lists in hostlist notation, for example `node[001-032]`, for power and other actions.
 - Cluster, network, group and node configuration, including interfaces, IPv4 and IPv6
   addressing, DNS entries, static routes, disk layouts and network mounts.
-- OS image management: pack, cancel a pack, kernel selection, tags and certificate updates;
+- OS image management: pack, cancel a pack or a build, kernel selection, tags and certificate updates;
   `osgrab` and `ospush` to capture a node into an image or push an image onto nodes.
 - Hardware management: power, system event log, chassis identify, one-time boot into BIOS
   setup, Redfish actions, BIOS configurations, the firmware catalogue and node hardware
