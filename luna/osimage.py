@@ -29,8 +29,13 @@ __maintainer__  = "Sumit Sharma"
 __email__       = "sumit.sharma@clustervision.com"
 __status__      = "Development"
 
+import os
+import shutil
+import tempfile
+from textwrap import dedent
+from argparse import RawDescriptionHelpFormatter
 from operator import methodcaller
-from time import sleep
+from time import sleep, time
 from multiprocessing import Process
 from luna.utils.helper import Helper
 from luna.utils.rest import Rest
@@ -39,6 +44,55 @@ from luna.utils.constant import actions
 from luna.utils.message import Message
 from luna.utils.arguments import Arguments
 from luna.utils.presenter import Presenter
+from luna.utils import imagearchive
+from luna.utils.imagearchive import ArchiveError
+
+ROOT_ONLY = '''\
+    Runs as root on the controller that holds the files of the OSImage, with
+    the controller account. When root has logged in as a person, run
+    'luna access logout' first.'''
+
+EXPORT_DESCRIPTION = f'''\
+    Writes one OSImage to an archive: its files, packed the way
+    'luna osimage pack' packs them, and its settings. The archive is a tar
+    file that 'luna osimage import' and lexport both read. Tags are not
+    part of it.
+
+    The files are packed in the working directory first (--tmp, /tmp by
+    default) and then written to the archive, so both places need room for
+    the packed OSImage.
+
+    The archive holds the secrets of the OSImage and is readable by root
+    only. An archive that exists is kept, unless --force is given.
+
+{ROOT_ONLY}
+'''
+
+IMPORT_DESCRIPTION = f'''\
+    Creates an OSImage from an archive written by 'luna osimage export' or
+    by 'lexport -o -e': unpacks its files at the image path and stores its
+    settings. --name and --path import it as another OSImage.
+
+    An OSImage that exists is kept, unless --force is given. With --force
+    the OSImage is deleted through the daemon and created again from the
+    archive: its settings and its files both come from the archive, and its
+    tags go with the old OSImage. The daemon refuses to delete an OSImage
+    that nodes or groups use, and removes the old files itself. An image
+    path that exists is never replaced, unless it is the path of the
+    OSImage that --force deletes. A path at the root of the file system or
+    a mount point is refused, with or without --force.
+
+    The files are unpacked beside the image path before anything is
+    deleted, and take its place once the daemon has deleted the old
+    OSImage. This needs room for the packed OSImage in the working
+    directory (--tmp, /tmp by default), and room for the new files next to
+    the ones being replaced.
+
+    The imported OSImage still names the kernel, ramdisk and image file of
+    the original. Pack it with 'luna osimage pack' before nodes boot from it.
+
+{ROOT_ONLY}
+'''
 
 class OSImage():
     """
@@ -126,6 +180,21 @@ class OSImage():
         osimage_kernel.add_argument('-b', '--bare', action='store_true', default=None,
                                     help='Bare operation, i.e. without packing')
         osimage_kernel.add_argument('-v', '--verbose', action='store_true', default=None, help='Verbose Mode')
+        osimage_export = osimage_args.add_parser('export', help='Export an OSImage, its files and its settings, to one archive',
+                                                 formatter_class=RawDescriptionHelpFormatter, description=dedent(EXPORT_DESCRIPTION))
+        osimage_export.add_argument('name', help='Name of the OSImage').completer = Helper().name_completer(self.table)
+        osimage_export.add_argument('archive', nargs='?', help='Archive to write. Default is <cluster>-<name>-<time>.tar in the current directory')
+        osimage_export.add_argument('--force', action='store_true', default=None, help='Overwrite the archive when it exists')
+        osimage_export.add_argument('--tmp', dest='tmpdir', default='/tmp', metavar='DIR', help='Working directory with room for the packed OSImage. Default is /tmp')
+        osimage_export.add_argument('-v', '--verbose', action='store_true', default=None, help='Verbose Mode')
+        osimage_import = osimage_args.add_parser('import', help='Import an OSImage, its files and its settings, from an archive',
+                                                 formatter_class=RawDescriptionHelpFormatter, description=dedent(IMPORT_DESCRIPTION))
+        osimage_import.add_argument('archive', help='Archive written by luna osimage export')
+        osimage_import.add_argument('-n', '--name', help='Import under this OSImage Name instead of the one in the archive')
+        osimage_import.add_argument('-p', '--path', help='Path of the image, instead of the one in the archive')
+        osimage_import.add_argument('--force', action='store_true', default=None, help='Delete the OSImage when it exists and create it again from the archive')
+        osimage_import.add_argument('--tmp', dest='tmpdir', default='/tmp', metavar='DIR', help='Working directory with room for the packed OSImage. Default is /tmp')
+        osimage_import.add_argument('-v', '--verbose', action='store_true', default=None, help='Verbose Mode')
 
         tag_menu = osimage_args.add_parser('tag', help='OSImage Tags. Tags are used to label or version a packed OSImage')
         tag_menu.add_argument('-v', '--verbose', action='store_true', default=None, help='Verbose Mode')
@@ -520,6 +589,114 @@ class OSImage():
         else:
             Message().error_exit(f'{result.content}', result.status_code)
         return True
+
+
+    def transfer_checks(self):
+        """
+        An image tree is root's: anyone else packs an archive that looks whole and is not.
+        """
+        if os.geteuid() != 0:
+            Message().error_exit('This command reads or writes the files of an OSImage. Kindly run it as root '
+                                 'on the controller that holds them')
+        Helper().require_rootus()
+        if not os.path.isdir(self.args['tmpdir']):
+            Message().error_exit(f'{self.args["tmpdir"]} is not a directory. Kindly give a working directory with --tmp')
+
+
+    def export_osimage(self):
+        """
+        This method writes an osimage, its files and its settings, to one archive.
+        """
+        self.transfer_checks()
+        name = self.args['name']
+        response = Rest().get_raw(f'config/{self.table}/{name}')
+        if response.status_code != 200:
+            Message().show_failed_exit(f'[ FAILED ] Image {name} not exported: {Helper().answer_message(response)}.')
+        record = response.json()['config'][self.table][name]
+        cluster = Rest().get_raw('config/cluster')
+        cluster = (cluster.json()['config']['cluster'].get('name') if cluster.status_code == 200 else None) or 'cluster'
+        archive = self.args['archive'] or f'{cluster}-{name}-{int(time())}.tar'
+        if os.path.exists(archive) and not self.args['force']:
+            Message().error_exit(f'{archive} already exists. Kindly use another name, or --force to overwrite it')
+        workdir = None
+        try:
+            path = record.get('path')
+            if not path or not os.path.isabs(path) or not os.path.isdir(path):
+                raise ArchiveError(f'its path {path} is not a directory on this controller')
+            workdir = tempfile.mkdtemp(prefix='luna-osimage-', dir=self.args['tmpdir'])
+            packed = os.path.join(workdir, 'image.tar.bz2')
+            Message().show_success(f'Packing {path}, this can take a while.')
+            imagearchive.pack_tree(path, packed)
+            imagearchive.write_bundle(archive, imagearchive.plain_record(record), packed,
+                                      imagearchive.member_name(cluster, name))
+        except (ArchiveError, OSError) as exp:
+            Message().show_failed_exit(f'[ FAILED ] Image {name} not exported: {exp}.')
+        finally:
+            if workdir:
+                shutil.rmtree(workdir, ignore_errors=True)
+        return Message().show_success(f'[========] Image {name} exported to {archive}.')
+
+
+    def import_osimage(self):
+        """
+        This method creates an osimage from an archive, with --force in place of the one
+        of that name. The files are unpacked beside the image path before the daemon is
+        asked to delete the old osimage, so a refusal up to that point changes nothing.
+        The old files are the daemon's to remove, never this command's.
+        """
+        self.transfer_checks()
+        archive, force = self.args['archive'], self.args['force']
+        workdir, staging, after = None, None, ''
+        try:
+            workdir = tempfile.mkdtemp(prefix='luna-osimage-', dir=self.args['tmpdir'])
+            record, packed = imagearchive.read_bundle(archive, workdir)
+            record = imagearchive.plain_record(record)
+            name = record['name'] = self.args['name'] or record['name']
+            path = record['path'] = imagearchive.safe_image_path(self.args['path'] or record.get('path'))
+            response = Rest().get_raw(f'config/{self.table}/{name}')
+            if response.status_code == 200 and not force:
+                raise ArchiveError(f'OSImage {name} already exists. Kindly use another name with --name, or --force to replace it')
+            if response.status_code not in (200, 404):
+                raise ArchiveError(Helper().answer_message(response))
+            existing = response.json()['config'][self.table][name] if response.status_code == 200 else None
+            if os.path.lexists(path):
+                if not existing or path != os.path.normpath(existing.get('path') or ''):
+                    raise ArchiveError(f'Image path {path} already exists. Kindly use another path with --path')
+                if os.path.islink(path) or not os.path.isdir(path):
+                    raise ArchiveError(f'Image path {path} is not a directory')
+                mounted = imagearchive.mounts_below(path)
+                if mounted:
+                    raise ArchiveError(f'Image path {path} is in use: still mounted below it: {", ".join(mounted)}')
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            staging = tempfile.mkdtemp(prefix=f'.{os.path.basename(path)}.import-', dir=os.path.dirname(path))
+            Message().show_success(f'Unpacking into {path}, this can take a while.')
+            imagearchive.unpack_tree(packed, staging)
+            if existing:
+                response = Rest().get_delete(self.table, name)
+                if response.status_code != 204:
+                    raise ArchiveError(Helper().answer_message(response))
+                after = f'. OSImage {name} is deleted and nothing else was changed: kindly import again once {path} is free'
+            if os.path.lexists(path):
+                raise ArchiveError(f'Image path {path} is still in use' + ('' if existing else ' and nothing was changed'))
+            os.rename(staging, path)
+            staging = None
+            after = f'. The files of the archive are at {path}, without an OSImage'
+            try:
+                response = Rest().post_raw(f'config/{self.table}/{name}', {'config': {self.table: {name: record}}})
+            except SystemExit as stop:
+                # Rest has said why it is leaving; the create may or may not have landed
+                after = f'. The files of the archive are at {path}. Kindly check with luna osimage show {name} whether the OSImage is there'
+                raise ArchiveError('the daemon did not confirm the OSImage') from stop
+            if response.status_code not in (201, 204):
+                raise ArchiveError(Helper().answer_message(response))
+        except (ArchiveError, OSError) as exp:
+            Message().show_failed_exit(f'[ FAILED ] {archive} not imported: {exp}{after}.')
+        finally:
+            for leftover in (workdir, staging):
+                if leftover:
+                    shutil.rmtree(leftover, ignore_errors=True)
+        return Message().show_success(f'[========] Image {name} imported at {path}. Kindly pack it with '
+                                      f'luna osimage pack {name} before nodes boot from it.')
 
 
     def list_tag(self):
