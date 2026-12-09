@@ -1,0 +1,38 @@
+{
+    "config": {
+        "rack": {
+            "rack01": {
+                "size": 12,
+                "order": "ascending",
+                "room": "hall-1",
+                "site": "ams",
+                "name": "rack01",
+                "devices": [
+                    {"name": "node001", "type": "node", "vendor": "Supermicro", "orientation": "front", "height": 1, "position": 1},
+                    {"name": "node002", "type": "node", "vendor": null, "orientation": "back", "height": 2, "position": 2},
+                    {"name": "switch01", "type": "switch", "vendor": "Mellanox", "orientation": "front", "height": 1, "position": 12},
+                    {"name": "a-device-with-a-very-long-name", "type": "otherdevices", "vendor": "a-vendor-with-a-long-name", "orientation": "front", "height": 3, "position": 6}
+                ]
+            },
+            "rack02": {
+                "size": 8,
+                "order": "descending",
+                "room": null,
+                "site": null,
+                "name": "rack02",
+                "devices": [
+                    {"name": "controller1", "type": "controller", "vendor": null, "orientation": "front", "height": 2, "position": 1},
+                    {"name": "node003", "type": "node", "vendor": null, "orientation": "front", "height": null, "position": 8}
+                ]
+            },
+            "r3": {
+                "size": null,
+                "order": null,
+                "room": null,
+                "site": "ams",
+                "name": "r3",
+                "devices": []
+            }
+        }
+    }
+}
