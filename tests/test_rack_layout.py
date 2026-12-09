@@ -1,8 +1,8 @@
 """
 TRIX-1128: the rack layout arithmetic and drawings behind `luna rack`. One check
 decides whether a device fits a rack, for a typed placement and for an imported
-file alike, and the views are the ones lrack draws: the goldens were rendered by
-lrack from the same fixture. A refusal carries its reason and facts, so the
+file alike, and the elevations follow the Rack View: ascending draws U1 on the top
+line, descending on the bottom one. A refusal carries its reason and facts, so the
 command can word it as lrack does.
 """
 import json
@@ -151,7 +151,16 @@ def test_show_picks_the_view_by_the_number_of_racks(count, named, flags, mode):
     assert racklayout.show_mode(count, named, **flags) == mode
 
 
-def test_the_views_are_the_ones_lrack_draws(racks):
+@pytest.mark.parametrize('order, top, bottom', [('ascending', 1, 4), (None, 1, 4), ('descending', 4, 1)])
+def test_ascending_draws_u1_on_the_top_line_as_the_rack_view_does(order, top, bottom):
+    rack = {'size': 4, 'order': order, 'devices': []}
+    full = [int(line.split('│')[0]) for line in racklayout.render_rack('r', rack).splitlines() if '│' in line]
+    panel = [int(line.split('│')[0]) for line in racklayout.render_panel('r', rack)[0] if '│' in line]
+    assert (full[0], full[-1]) == (top, bottom)
+    assert (panel[0], panel[-1]) == (top, bottom)
+
+
+def test_the_views_match_their_goldens(racks):
     assert racklayout.render_rack('rack01', racks['rack01']) + '\n' == _golden('full')
     assert racklayout.render_rack('rack02', racks['rack02']) + '\n' == _golden('full-descending')
     assert racklayout.render_columns(racks, width=100) + '\n' == _golden('columns')

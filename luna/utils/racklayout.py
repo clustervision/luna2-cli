@@ -162,7 +162,7 @@ def _term_width() -> int:
 def _units(rack: dict) -> range:
     """The U positions of a rack from the top line of a drawing to the bottom."""
     size = rack_size(rack)
-    return range(1, size + 1) if rack.get('order') == 'descending' else range(size, 0, -1)
+    return range(size, 0, -1) if rack.get('order') == 'descending' else range(1, size + 1)
 
 
 def _body(device: dict | None, unit: int, width: int, fields: str) -> str:
