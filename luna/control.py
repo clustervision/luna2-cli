@@ -33,6 +33,7 @@ from textwrap import wrap
 from base64 import b64encode
 from multiprocessing import Process
 from argparse import FileType
+import hostlist
 from luna.utils.helper import Helper
 from luna.utils.presenter import Presenter
 from luna.utils.rest import Rest
@@ -52,6 +53,18 @@ class Control():
     # timeout; on a dead BMC the daemon gives up first, so it costs nothing
     action_timeout = 180
 
+    target_help = 'Give the target after the verb: a node, a hostlist, -g GROUP, -r RACK or --all-nodes'
+
+    action_help = {
+        'status': 'Collect and list the Power status of Node(s)',
+        'on': 'Power On Node(s), equal to the power button',
+        'off': 'Power Off Node(s), equal to the power button',
+        'reset': 'Power Reset Node(s), equal to off and on',
+        'cycle': 'Hard Power Cycle Node(s), equal to pulling the power cord',
+        'identify': 'Switch On the identification LED of Node(s)',
+        'noidentify': 'Switch Off the identification LED of Node(s)',
+    }
+
     def __init__(self, args=None, parser=None, subparsers=None):
         self.logger = Log.get_logger()
         self.args = args
@@ -63,11 +76,25 @@ class Control():
                     self.logger.debug(f'Arguments Supplied => {self.args}')
                     self.action_status()
                 else:
+                    self.show_usage(subparsers)
                     Message().show_warning(f'Kindly choose from {actions(self.args["system"])}')
             else:
+                self.show_usage(subparsers)
                 Message().show_warning(f'Kindly choose from {self.system}.')
         else:
             self.get_arguments(parser, subparsers)
+
+
+    def show_usage(self, subparsers):
+        """
+        The usage of luna control, or of the system that was given without an action.
+        """
+        if not subparsers:
+            return
+        menu = subparsers.choices[self.route]
+        if self.args['system']:
+            menu = menu.systems.choices[self.args['system']]
+        menu.print_usage()
 
 
     def get_arguments(self, parser, subparsers):
@@ -76,24 +103,25 @@ class Control():
         """
         control_menu = Helper().get_help_message(subparsers, self.route)
         control_args = control_menu.add_subparsers(dest='system', title='commands', description='Available control operations')
-        power_parser = control_args.add_parser('power', help='Power Operations')
+        control_menu.systems = control_args
+        power_parser = control_args.add_parser('power', help='Power Operations', description=f'Power Operations on a Node, a Node Hostlist, every Node of Groups or Racks, or every Node of the cluster. {self.target_help}', epilog='Example: luna control power status -g compute-group')
         power_menu = power_parser.add_subparsers(dest='action')
         for action in actions('power'):
-            action_parser = power_menu.add_parser(action, help=f'Node(s) {action.capitalize()}', usage='%(prog)s [-h] [-v] [node|hostlist]')
+            action_parser = power_menu.add_parser(action, help=self.action_help[action], description=self.action_help[action], usage='%(prog)s [-h] [-v] [-g GROUP] [-r RACK] [-a] [node|hostlist]')
             action_parser.add_argument('-v', '--verbose', action='store_true', default=None, help='Verbose Mode')
-            action_parser.add_argument('node', help='Node Name or Node Hostlist').completer = Helper().name_completer("node")
+            self.target_arguments(action_parser)
         sel_parser = control_args.add_parser('sel', help='Sel Operations')
         sel_menu = sel_parser.add_subparsers(dest='action')
         for action in actions('sel'):
             action_parser = sel_menu.add_parser(action, help=f'Node(s) {action.capitalize()}', usage='%(prog)s [-h] [-v] [node|hostlist]')
             action_parser.add_argument('-v', '--verbose', action='store_true', default=None, help='Verbose Mode')
             action_parser.add_argument('node', help='Node Name or Node Hostlist').completer = Helper().name_completer("node")
-        chassis_parser = control_args.add_parser('chassis', help='Chassis Operations')
+        chassis_parser = control_args.add_parser('chassis', help='Chassis Operations', description=f'Chassis Operations on a Node, a Node Hostlist, every Node of Groups or Racks, or every Node of the cluster. {self.target_help}', epilog='Example: luna control chassis identify -g compute-group')
         chassis_menu = chassis_parser.add_subparsers(dest='action')
         for action in actions('chassis'):
-            action_parser = chassis_menu.add_parser(action, help=f'Node(s) {action.capitalize()}', usage='%(prog)s [-h] [-v] [node|hostlist]')
+            action_parser = chassis_menu.add_parser(action, help=self.action_help[action], description=self.action_help[action], usage='%(prog)s [-h] [-v] [-g GROUP] [-r RACK] [-a] [node|hostlist]')
             action_parser.add_argument('-v', '--verbose', action='store_true', default=None, help='Verbose Mode')
-            action_parser.add_argument('node', help='Node Name or Node Hostlist').completer = Helper().name_completer("node")
+            self.target_arguments(action_parser)
         nextboot_parser = control_args.add_parser('nextboot', help='Next Boot Operations')
         nextboot_menu = nextboot_parser.add_subparsers(dest='action')
         for action in actions('nextboot'):
@@ -111,6 +139,68 @@ class Control():
         return parser
 
 
+    def target_arguments(self, action_parser):
+        """
+        The targets of a power or chassis action: a node or hostlist, and every
+        node of a group, of a rack or of the cluster.
+        """
+        action_parser.add_argument('node', nargs='?', help='Node Name or Node Hostlist: nodex, nodex,nodey or node[x-y]').completer = Helper().name_completer("node")
+        action_parser.add_argument('-g', '--group', help='Perform the action on every Node of these Groups, comma separated').completer = Helper().name_completer("group")
+        action_parser.add_argument('-r', '--rack', help='Perform the action on every Node inside these Racks, comma separated').completer = Helper().name_completer("rack")
+        action_parser.add_argument('-a', '--all-nodes', action='store_true', default=None, help='Perform the action on every Node of the cluster')
+
+
+    def lookup(self, kind, table, name=None, uri=None):
+        """
+        One record of the daemon for a target. An answer other than the record
+        stops the command: nothing is sent for the targets that did resolve.
+        """
+        answer = Rest().get_data(table, uri or name)
+        try:
+            return answer.content['config'][table][name] if name else answer.content['config'][table]
+        except (AttributeError, KeyError, TypeError):
+            reason = Helper().answer_message(answer)
+            if not isinstance(reason, str):
+                # an unknown rack is answered with an empty record instead of a message
+                reason = 'not available'
+            return Message().error_exit(f'{kind} failed: {reason}', getattr(answer, 'status_code', None))
+
+
+    def resolve_targets(self):
+        """
+        Fold the node, group, rack and whole cluster targets of a power or chassis
+        action into the one hostlist the action is sent for.
+        """
+        groups = self.args['group'].split(',') if self.args.get('group') else []
+        racks = self.args['rack'].split(',') if self.args.get('rack') else []
+        everything = self.args.get('all_nodes')
+        if not (groups or racks or everything):
+            if not self.args['node']:
+                Message().error_exit('Give a node, a hostlist, -g <group>, -r <rack> or --all-nodes', 400)
+            return
+        if everything and (self.args['node'] or groups or racks):
+            Message().error_exit('Give --all-nodes on its own, without a node, a group or a rack', 400)
+        nodes = Helper().get_hostlist(self.args['node']) if self.args['node'] else []
+        if self.args['node'] and not nodes:
+            Message().error_exit(f"{self.args['node']} is not a node name or a hostlist", 400)
+        for group in groups:
+            nodes += self.lookup(f'Group {group}', 'group', group, f'{group}/_member')['members']
+        for rack in racks:
+            devices = self.lookup(f'Rack {rack}', 'rack', rack)['devices']
+            members = [device['name'] for device in devices if device['type'] == 'node']
+            if not members:
+                Message().error_exit(f'Rack {rack} has no member node', 404)
+            nodes += members
+        if everything:
+            nodes = list(self.lookup('All nodes', 'node'))
+        if not nodes:
+            Message().error_exit('No node is available', 404)
+        self.args['node'] = hostlist.collect_hostlist(nodes)
+        label = 'host list' if len(set(nodes)) > 1 else 'host'
+        shown = self.args['node'] if len(self.args['node']) <= 75 else f"{self.args['node'][:75]}..."
+        Message().show_error(f'Proceeding with {label}: {shown}')
+
+
     def action_status(self):
         """
         This method provide the status of one or more nodes.
@@ -119,6 +209,8 @@ class Control():
         response = False
         if self.args['system'] == 'redfish':
             return self.redfish_action()
+        if self.args['system'] in ('power', 'chassis'):
+            self.resolve_targets()
         hostlist = Helper().get_hostlist(self.args['node'])
         if len(hostlist) == 1:
             uri = f'{self.route}/action/{self.args["system"]}'
