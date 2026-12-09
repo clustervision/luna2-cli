@@ -52,5 +52,5 @@ def create_dir(path: str):
 
 if False in [os.path.exists(LOG_FOLDER), os.path.exists(INI_FILE)]:
     create_dir(path=LOG_FOLDER)
-    create_dir(path="/trinity/local/luna/config")
+    create_dir(path=os.path.dirname(INI_FILE))
     copy2(f'{CURRENT_DIR}/luna.ini.example', INI_FILE)
