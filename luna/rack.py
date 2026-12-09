@@ -100,14 +100,16 @@ class Rack():
         rack_add = rack_args.add_parser('add', help='Create a Rack', description='Create a Rack.')
         rack_add.add_argument('name', help='Rack Name')
         rack_add.add_argument('-s', '--size', type=int, help=f'Rack size in U (default {racklayout.DEFAULT_SIZE})')
-        rack_add.add_argument('-d', '--order', choices=['ascending', 'descending'], help='Numbering order')
+        rack_add.add_argument('-d', '--order', choices=['ascending', 'descending'],
+                              help='Numbering order: ascending lists U1 at the top, descending at the bottom')
         rack_add.add_argument('-m', '--room', help='Room')
         rack_add.add_argument('-t', '--site', help='Site')
         Helper().common_list_args(rack_add)
         rack_change = rack_args.add_parser('change', help='Change Rack properties', description='Change Rack properties.')
         rack_change.add_argument('name', help='Rack Name').completer = Helper().name_completer(self.table)
         rack_change.add_argument('-s', '--size', type=int, help=f'Rack size in U (default {racklayout.DEFAULT_SIZE})')
-        rack_change.add_argument('-d', '--order', choices=['ascending', 'descending'], help='Numbering order')
+        rack_change.add_argument('-d', '--order', choices=['ascending', 'descending'],
+                                 help='Numbering order: ascending lists U1 at the top, descending at the bottom')
         rack_change.add_argument('-m', '--room', help='Room')
         rack_change.add_argument('-t', '--site', help='Site')
         Helper().common_list_args(rack_change)
