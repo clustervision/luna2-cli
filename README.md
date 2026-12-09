@@ -40,6 +40,7 @@ Run `luna <command> --help` or `luna <command> <action> --help` for the options 
 | `node` | `list`, `show`, `add`, `change`, `clone`, `rename`, `remove`, `osgrab`, `ospush`, `biosgrab`, `biospush`, `firmwarepush`, interface actions, `listinventory`, `showinventory`, `refreshinventory`, `setupredfish`, `showdisklayout`, `showmounts`, `addmount`, `removemount`, `assignprofile`, `unassignprofile` | Nodes, their interfaces, inventory, mounts and profiles |
 | `switch` | `list`, `show`, `add`, `change`, `clone`, `rename`, `remove`, interface actions | Switches and their ports |
 | `otherdev` | `list`, `show`, `add`, `change`, `clone`, `rename`, `remove` | Other network devices |
+| `rack` | `list`, `show`, `add`, `change`, `rename`, `remove`, `place`, `unplace`, `resize`, `orient`, `inventory`, `pool`, `export`, `import` | Racks, the devices placed in them and the rack layout file |
 | `cloud` | `list`, `show`, `add`, `change`, `rename`, `remove` | Cloud providers |
 | `bmcsetup` | `list`, `show`, `add`, `change`, `clone`, `rename`, `remove`, `member` | BMC setups |
 | `redfishsetup` | `list`, `show`, `add`, `change`, `clone`, `rename`, `remove`, `member`, `addaccount`, `changeaccount`, `removeaccount` | Redfish setups and the accounts they create on the BMC |
@@ -325,6 +326,55 @@ luna otherdev rename {Other Device Name} {New Other Device Name}
 7. Remove a Other Device.
 ```
 luna otherdev remove {Other Device Name}
+```
+
+## Commands Rack
+1. List of all Racks
+```
+luna rack list
+```
+2. Show Racks and the Devices in them. One Rack is drawn in full, several side by side; `-s` gives one line per Rack and `-M` one line per U.
+```
+luna rack show {Rack Name} {Rack Name}
+```
+3. Add a Rack.
+```
+luna rack add {Rack Name} -s {Size in U} -d {ascending|descending} -m {Room} -t {Site}
+```
+4. Make change in a Rack.
+```
+luna rack change {Rack Name} -s {Size in U} -d {ascending|descending} -m {Room} -t {Site}
+```
+5. Rename a Rack.
+```
+luna rack rename {Rack Name} {New Rack Name}
+```
+6. Remove a Rack. Its Devices return to the pool.
+```
+luna rack remove {Rack Name}
+```
+7. Place Devices in a Rack, stacked from a position or in the first free slots when no position is given.
+```
+luna rack place {Device Name|Hostlist} -r {Rack Name} -p {U Position} -o {front|back} -H {Height in U}
+```
+8. Remove Devices from their Rack.
+```
+luna rack unplace {Device Name|Hostlist}
+```
+9. Set the height or the orientation of Devices.
+```
+luna rack resize {Device Name|Hostlist} -H {Height in U}
+luna rack orient {Device Name|Hostlist} -o {front|back}
+```
+10. List the Devices that can be placed, all of them or only those not in a Rack.
+```
+luna rack inventory {configured|unconfigured}
+luna rack pool
+```
+11. Export the Rack Layout to a JSON file and import it again. The file holds the Racks, the Devices placed in them and the height and orientation of every Device, and nothing else of the cluster.
+```
+luna rack export {File Path} -r {Rack Name}
+luna rack import {File Path}
 ```
 
 ## Commands Group
