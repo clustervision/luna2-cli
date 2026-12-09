@@ -2,8 +2,10 @@
 TRIX-1128: `luna rack`, the rack command that lrack was. What reaches the daemon
 is what lrack sends: the same routes and the same bodies, one request for a whole
 hostlist, and nothing at all when a placement is refused. What is printed is what
-lrack prints, line for line, with the same exit codes.
+lrack prints, line for line, with the same exit codes, except where lrack carried on
+past a rack that is missing, already there or unreadable, or a bound below 0 or 1.
 """
+import contextlib
 import json
 import logging
 import types
@@ -43,10 +45,12 @@ def daemon(monkeypatch):
     """
     import luna.rack
     import luna.utils.helper
-    state = {'racks': {'rack01': json.loads(json.dumps(RACK))}, 'requests': [], 'refuse': None}
+    state = {'racks': {'rack01': json.loads(json.dumps(RACK))}, 'requests': [], 'refuse': None, 'unreadable': None}
 
     class FakeRest():
         def get_data(self, table=None, name=None, data=None):
+            if state['unreadable']:
+                return _answer(*state['unreadable'])
             if name and name.startswith('inventory'):
                 return _answer(200, {'config': {'rack': {'inventory': INVENTORY}}})
             racks = {key: value for key, value in state['racks'].items() if name in (None, key)}
@@ -135,10 +139,12 @@ def test_add_sends_the_rack_and_takes_the_answer_without_a_body(daemon, capsys):
     assert capsys.readouterr().out == 'INFO :: rack rack02 created\n'
 
 
-def test_add_on_an_existing_rack_changes_it_as_lrack_does(daemon, capsys):
-    _luna_rack('add', 'rack01', '-t', 'ams')
-    assert daemon['requests'] == [('POST', 'rack01', _body({'rack01': {'site': 'ams'}}))]
-    assert capsys.readouterr().out == 'INFO :: rack rack01 created\n'
+def test_add_refuses_an_existing_rack_and_change_a_missing_one(daemon, capsys):
+    assert _refused(capsys, 'add', 'rack01', '-t', 'ams') == (
+        'ERROR :: rack rack01 already exists; change it with: luna rack change rack01 ...\n')
+    assert _refused(capsys, 'change', 'rack02', '-m', 'hall-1') == (
+        'ERROR :: rack rack02 not found; create it first with: luna rack add rack02\n')
+    assert daemon['requests'] == []
 
 
 def test_a_refused_write_shows_the_answer_and_fails(daemon, capsys):
@@ -147,13 +153,10 @@ def test_a_refused_write_shows_the_answer_and_fails(daemon, capsys):
     assert _refused(capsys, 'remove', 'rack02') == 'ERROR :: not permitted\n'
 
 
-def test_change_sends_only_what_was_given_and_creates_as_lrack_does(daemon, capsys):
+def test_change_sends_only_what_was_given(daemon, capsys):
     _luna_rack('change', 'rack01', '-s', '12', '-d', 'descending')
-    _luna_rack('change', 'rack02', '-m', 'hall-1')
-    assert daemon['requests'] == [
-        ('POST', 'rack01', _body({'rack01': {'size': 12, 'order': 'descending'}})),
-        ('POST', 'rack02', _body({'rack02': {'room': 'hall-1'}}))]
-    assert capsys.readouterr().out == 'INFO :: rack rack01 updated\nINFO :: rack rack02 updated\n'
+    assert daemon['requests'] == [('POST', 'rack01', _body({'rack01': {'size': 12, 'order': 'descending'}}))]
+    assert capsys.readouterr().out == 'INFO :: rack rack01 updated\n'
 
 
 def test_change_without_an_option_is_an_error(daemon, capsys):
@@ -199,9 +202,54 @@ def test_place_with_a_position_height_and_orientation(daemon):
     (('resize', 'node002,node009', '-H', '2'), 'node009 is not a known device in the inventory'),
     (('orient', 'node009', '-o', 'back'), 'node009 is not a known device in the inventory'),
     (('unplace', 'node009'), 'node009 is not a known device in the inventory'),
+    (('place', 'pdu01', '-r', 'rack01', '-p', '11', '-H', '0'),
+     'pdu01 (0U at U11) does not fit rack rack01 (size 10U); placement declined'),
+    (('place', 'node002', '-r', 'rack01', '-H', '-1'), '--height must be at least 0'),
+    (('place', 'node002', '-r', 'rack01', '-p', '0'), '--position must be at least 1'),
+    (('resize', 'pdu01', '-H', '-1'), '--height must be at least 0'),
+    (('add', 'rack02', '-s', '0'), '--size must be at least 1'),
+    (('change', 'rack01', '-s', '-4'), '--size must be at least 1'),
 ])
 def test_nothing_is_sent_when_a_placement_is_refused(daemon, capsys, words, line):
     assert _refused(capsys, *words) == f'ERROR :: {line}\n'
+    assert daemon['requests'] == []
+
+
+def test_a_0u_device_keeps_its_height(daemon, monkeypatch, capsys):
+    monkeypatch.setitem(INVENTORY[3], 'height', 0)
+    _luna_rack('place', 'pdu01', '-r', 'rack01', '-p', '5')
+    assert daemon['requests'] == [('POST', 'rack01', _body({'rack01': {'devices': [
+        {'name': 'pdu01', 'type': 'otherdevices', 'position': 5, 'height': 0}]}}))]
+    assert capsys.readouterr().out == 'INFO :: placed pdu01 at U5 (0U) in rack01\n'
+    _luna_rack('inventory')
+    assert '| pdu01   | otherdevices | -      | 0          | front       |' in capsys.readouterr().out
+
+
+def test_a_0u_device_is_placed_inside_a_descending_rack(daemon):
+    daemon['racks']['rack01']['order'] = 'descending'
+    _luna_rack('place', 'pdu01', '-r', 'rack01', '-H', '0')
+    assert daemon['requests'][0][2]['config']['rack']['rack01']['devices'][0]['position'] == 10
+
+
+def test_a_layout_with_a_0u_device_imports_again(daemon, tmp_path, capsys):
+    pdu = {'name': 'pdu01', 'type': 'otherdevices', 'vendor': None, 'orientation': 'front', 'height': 0, 'position': 1}
+    daemon['racks']['rack01']['devices'].append(pdu)
+    target = tmp_path / 'layout.json'
+    _luna_rack('export', str(target), '-r', 'rack01')
+    capsys.readouterr()
+    with contextlib.suppress(SystemExit):
+        _luna_rack('import', str(target))
+    assert capsys.readouterr().err == ''
+    assert daemon['requests'] == [('POST', 'rack01', _body({'rack01': daemon['racks']['rack01']}))]
+
+
+@pytest.mark.parametrize('status', [401, 403, 500])
+def test_an_unreadable_rack_is_an_error_not_an_absence(daemon, capsys, status):
+    daemon['unreadable'] = (status, 'not permitted')
+    for words in [('list',), ('show',), ('show', 'rack01'), ('inventory',), ('pool',), ('export',),
+                  ('export', '-r', 'rack01'), ('place', 'node002', '-r', 'rack01'),
+                  ('add', 'rack02'), ('change', 'rack01', '-s', '12')]:
+        assert _refused(capsys, *words) == 'ERROR :: not permitted\n', words
     assert daemon['requests'] == []
 
 
@@ -260,9 +308,7 @@ def test_show_warns_about_a_rack_that_does_not_exist_and_carries_on(daemon, caps
     _luna_rack('show', 'rack02', 'rack01')
     shown = capsys.readouterr()
     assert 'rack01' in shown.out and shown.err == 'WARNING :: rack rack02 not found\n'
-    _luna_rack('show', 'rack02')
-    shown = capsys.readouterr()
-    assert shown.out == 'INFO :: no racks defined\n' and shown.err == 'WARNING :: rack rack02 not found\n'
+    assert _refused(capsys, 'show', 'rack02') == 'ERROR :: rack rack02 not found\n'
 
 
 def test_ctrl_c_ends_a_verb_as_it_ends_lrack(daemon, monkeypatch, capsys):

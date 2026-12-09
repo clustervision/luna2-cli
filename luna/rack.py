@@ -53,6 +53,7 @@ class Rack():
         'fit': '{rack}: {name} ({height}U at U{start}) does not fit rack (size {size}U); import declined',
         'overlap': '{rack}: {name} overlaps {clash}; use -f/--force to override',
     }
+    MINIMUM = {'size': 1, 'position': 1, 'height': 0}
 
     def __init__(self, args=None, parser=None, subparsers=None):
         self.logger = Log.get_logger()
@@ -62,6 +63,7 @@ class Rack():
         if self.args:
             self.logger.debug(f'Arguments Supplied => {self.args}')
             if self.args["action"] in self.actions:
+                self.check_minimum()
                 call = methodcaller(f'{self.args["action"]}_rack')
                 try:
                     call(self)
@@ -197,6 +199,15 @@ class Rack():
         sys.exit(1)
 
 
+    def check_minimum(self):
+        """
+        Refuse a size, position or height below what a rack can hold.
+        """
+        for key, least in self.MINIMUM.items():
+            if self.args.get(key) is not None and self.args[key] < least:
+                self.error_exit(f'--{key} must be at least {least}')
+
+
     def get_racks(self, name=None):
         """
         The rack data of the daemon, by name; empty when it gives none.
@@ -204,6 +215,8 @@ class Rack():
         response = Rest().get_data(self.table, name)
         if response.status_code == 200:
             return response.content['config'][self.table]
+        if response.status_code != 404:
+            self.written(response)
         return {}
 
 
@@ -235,7 +248,7 @@ class Rack():
 
     def written(self, response, prefix=''):
         """
-        The message of the daemon on a write; a refusal ends the command.
+        The message of the daemon; a refusal ends the command.
         """
         self.logger.debug(f'Response => {response}')
         message = response.content
@@ -293,10 +306,13 @@ class Rack():
         """
         racks, names = self.get_racks(), self.args['rack']
         if names:
+            found = {name: racks[name] for name in names if name in racks}
             for name in names:
-                if name not in racks:
+                if name not in found:
+                    if not found:
+                        self.error_exit(f'rack {name} not found')
                     self.warn(f'rack {name} not found')
-            racks = {name: racks[name] for name in names if name in racks}
+            racks = found
         if self.args['raw']:
             return self.show_raw(racks)
         if not racks:
@@ -325,6 +341,8 @@ class Rack():
         This method add a rack.
         """
         name = self.args['name']
+        if name in self.get_racks(name):
+            self.error_exit(f'rack {name} already exists; change it with: luna rack change {name} ...')
         return self.info(self.post(name, {name: self.rack_properties()}) or f'rack {name} created')
 
 
@@ -335,6 +353,8 @@ class Rack():
         name, rack = self.args['name'], self.rack_properties()
         if not rack:
             self.error_exit('nothing to change; supply at least one of --size/--order/--room/--site')
+        if name not in self.get_racks(name):
+            self.error_exit(f'rack {name} not found; create it first with: luna rack add {name}')
         return self.info(self.post(name, {name: rack}) or f'rack {name} updated')
 
 
@@ -428,7 +448,7 @@ class Rack():
         if not devices:
             return self.info('inventory is empty')
         rows = [[device['name'], device['type'], device.get('vendor') or '-',
-                 device.get('height') or racklayout.DEFAULT_HEIGHT, device.get('orientation') or 'front']
+                 racklayout.device_height(device), device.get('orientation') or 'front']
                 for device in devices]
         return self.show_rows(['name', 'type', 'vendor', 'height (U)', 'orientation'], rows)
 
