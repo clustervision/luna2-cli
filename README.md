@@ -47,7 +47,7 @@ Run `luna <command> --help` or `luna <command> <action> --help` for the options 
 | `firmwarecatalog` | `list`, `show`, `add`, `change`, `rename`, `remove`, `status` | Firmware catalogue and the outcome of firmware updates |
 | `secrets` | `list`, `show`, `add`, `change`, `clone`, `remove`, each for `cluster`, `group` or `node` | Secrets per level |
 | `profile` | `list`, `show`, `add`, `change`, `clone`, `rename`, `remove`, `member`, `status`, `addfile`, `changefile`, `removefile` | Profiles, their files and delivery status |
-| `control` | `power` (`on`, `off`, `reset`, `status`), `sel` (`list`, `clear`), `chassis` (`identify`, `noidentify`), `nextboot` (`bios`, `status`, `clear`), `redfish` (`upload`, `setting`) | Hardware actions on one node or a node list |
+| `control` | `power` (`on`, `off`, `reset`, `status`), `sel` (`list`, `clear`), `chassis` (`identify`, `noidentify`), `nextboot` (`bios`, `status`, `clear`), `redfish` (`upload`, `setting`) | Hardware actions on one node or a node list; `power` and `chassis` also take `-g` groups, `-r` racks or `-a`, `--all-nodes` |
 | `boot` | `status` | Where the cluster is in a (re)boot cycle |
 | `service` | `dhcp` or `dns`, with `start`, `stop`, `restart`, `reload`, `status` | Control of the DHCP and DNS services |
 | `monitor` | `status`, `queue` | Daemon status and queue |
@@ -496,6 +496,15 @@ luna control power off {NodeName OR NodeList}
 ```
 luna control power reset {NodeName OR NodeList}
 ```
+5. Act on every node of one or more groups or racks, or of the whole cluster
+```
+luna control power status -g {GroupName,GroupName}
+luna control power status -r {RackName,RackName}
+luna control power status {NodeList} -g {GroupName} -r {RackName}
+luna control power status -a|--all-nodes
+```
+A node list, groups and racks add up. A group or rack that cannot be resolved stops
+the command before anything is sent. The same options work for `luna control chassis`.
 
 ## Daemon HTTP 500 errors
 
