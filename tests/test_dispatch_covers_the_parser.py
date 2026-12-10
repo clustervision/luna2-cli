@@ -100,6 +100,43 @@ def test_every_offered_verb_can_be_dispatched(filename):
                          f'the dispatch list did not learn about them')
 
 
+def _chain_actions(tree):
+    """
+    The verbs a module compares self.args["action"] against itself, which is how
+    the modules without an action list dispatch.
+    """
+    verbs = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Compare) or len(node.comparators) != 1:
+            continue
+        left, right = node.left, node.comparators[0]
+        if (isinstance(left, ast.Subscript) and isinstance(left.slice, ast.Constant)
+                and left.slice.value == 'action'
+                and isinstance(right, ast.Constant) and isinstance(right.value, str)):
+            verbs.add(right.value)
+    return verbs
+
+
+@pytest.mark.parametrize('filename', ['cluster.py', 'monitor.py'])
+def test_every_offered_verb_has_a_branch_in_an_if_chain(filename):
+    """
+    cluster and monitor dispatch through an if/elif chain rather than an action
+    list, and the chain is a second hand-written list like any other: a verb in
+    the parser and not in the chain falls through to the else, prints a hint and
+    exits 0 having done nothing.
+    """
+    tree = _parsed(filename)
+    if _dispatch_actions(tree) is not None:
+        pytest.skip(f'{filename} dispatches through an action list')
+    chain = _chain_actions(tree)
+    verbs = _parser_verbs(tree)
+    if not chain or not verbs:
+        pytest.skip(f'{filename} does not dispatch through an if chain on its verbs')
+    missing = sorted(verbs - chain)
+    assert not missing, (f'{filename}: {missing} can be typed and completed but not run - '
+                         f'the if chain did not learn about them')
+
+
 @pytest.mark.parametrize('filename', list(_entity_modules()))
 def test_the_parser_actually_builds(filename):
     """
