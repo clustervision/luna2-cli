@@ -3,6 +3,7 @@ include VERSION.txt
 include LICENSE.txt
 include README.md
 include luna/*
+include luna/luna.ini.example
 include luna/utils/*
 include luna/addons/*
 include luna/addons/bash_completion.sh
