@@ -51,6 +51,7 @@ try:
     from luna.node import Node
     from luna.switch import Switch
     from luna.otherdev import OtherDev
+    from luna.rack import Rack
     from luna.secrets import Secrets
     from luna.profile import Profile
     from luna.boot import Boot
@@ -74,6 +75,7 @@ try:
         FirmwareCatalog,
         Switch,
         OtherDev,
+        Rack,
         Group,
         Node,
         Secrets,
