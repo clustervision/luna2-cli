@@ -29,11 +29,50 @@ __maintainer__  = "Sumit Sharma"
 __email__       = "sumit.sharma@clustervision.com"
 __status__      = "Development"
 
+import os
+import sys
+import json
+import tempfile
+from textwrap import dedent
+from argparse import RawDescriptionHelpFormatter
+import requests
 from luna.utils.helper import Helper
+from luna.utils.rest import Rest
 from luna.utils.log import Log
 from luna.utils.constant import BOOL_CHOICES, BOOL_META
 from luna.utils.message import Message
 from luna.utils.arguments import Arguments
+
+# the daemon builds or restores every table in one request
+TRANSFER_TIMEOUT = 600
+
+ROOTUS_ONLY = '''\
+    Runs as root on the controller, with the controller account. When root
+    has logged in as a person, run 'luna access logout' first.'''
+
+EXPORT_DESCRIPTION = f'''\
+    Writes the whole cluster configuration to a file: every table of the
+    Luna database, as JSON, in the form 'luna cluster import' reads. Without
+    a file the configuration is printed to the screen. The files of the
+    OSImages are not part of it, see 'luna osimage export'.
+
+    The file holds the secrets of the cluster and is readable by root only.
+    A file that exists is kept, unless --force is given.
+
+{ROOTUS_ONLY}
+'''
+
+IMPORT_DESCRIPTION = f'''\
+    Replaces the whole cluster configuration with the content of a file
+    written by 'luna cluster export' or by 'lexport -c -e'. Every table in
+    the file is emptied and filled again. When one table fails, the daemon
+    puts all of them back as they were and nothing is imported.
+
+    The files of the OSImages are not in the file. Import those afterwards,
+    one by one, with 'luna osimage import'.
+
+{ROOTUS_ONLY}
+'''
 
 class Cluster():
     """
@@ -57,6 +96,10 @@ class Cluster():
                 Helper().add_mount(self.table, self.args)
             elif self.args["action"] == 'removemount':
                 Helper().remove_mount(self.table, self.args)
+            elif self.args["action"] == 'export':
+                self.export_cluster()
+            elif self.args["action"] == 'import':
+                self.import_cluster()
             else:
                 Message().show_warning('Use change as an argument to make an change in cluster.')
         else:
@@ -80,6 +123,15 @@ class Cluster():
                                       help='One mount entry, YAML or JSON, e.g. {path: /trinity/scratch, server: controller}')
         cluster_removemount = cluster_args.add_parser('removemount', help="Remove one Network Mount from the Cluster's document by its path")
         cluster_removemount.add_argument('path', help='Mountpoint of the entry to remove')
+        cluster_export = cluster_args.add_parser('export', help='Export the whole Cluster configuration to a file, or to the screen',
+                                                 formatter_class=RawDescriptionHelpFormatter, description=dedent(EXPORT_DESCRIPTION))
+        cluster_export.add_argument('archive', nargs='?', help='File to write the Cluster configuration to. Without it the configuration is printed')
+        cluster_export.add_argument('--force', action='store_true', default=None, help='Overwrite the file when it exists')
+        cluster_export.add_argument('-v', '--verbose', action='store_true', default=None, help='Verbose Mode')
+        cluster_import = cluster_args.add_parser('import', help='Import the whole Cluster configuration from a file',
+                                                 formatter_class=RawDescriptionHelpFormatter, description=dedent(IMPORT_DESCRIPTION))
+        cluster_import.add_argument('archive', help='File written by luna cluster export')
+        cluster_import.add_argument('-v', '--verbose', action='store_true', default=None, help='Verbose Mode')
         cluster_change = cluster_args.add_parser('change', help='Change Cluster')
         cluster_change.add_argument('-v', '--verbose', action='store_true', default=None, help='Verbose Mode')
         for controller in controllers:
@@ -141,3 +193,56 @@ class Cluster():
         Method to show the cluster's network mounts document.
         """
         return Helper().show_mounts(self.table, self.args)
+
+
+    def export_cluster(self):
+        """
+        Method to write the whole cluster configuration, as the daemon exports it, to a file or the screen.
+        """
+        Helper().require_rootus()
+        archive = self.args['archive']
+        if archive and os.path.exists(archive) and not self.args['force']:
+            Message().error_exit(f'{archive} already exists. Kindly use another name, or --force to overwrite it')
+        try:
+            response = Rest().get_raw('config/cluster/export', timeout=TRANSFER_TIMEOUT, log_body=False, raise_timeout=True)
+        except requests.exceptions.Timeout:
+            Message().error_exit(f'No answer from the daemon within {TRANSFER_TIMEOUT} seconds. Nothing is exported')
+        if response.status_code != 200:
+            Message().error_exit(f'Cluster configuration is not exported: {Helper().answer_message(response)}')
+        if not archive:
+            sys.stdout.write(f'{response.text}\n')
+            return True
+        # the export holds the cluster's secrets: never readable by others, never half written
+        partial = None
+        try:
+            handle, partial = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(archive)))
+            with os.fdopen(handle, 'wb') as export:
+                export.write(response.content)
+            os.replace(partial, archive)
+        except OSError as exp:
+            if partial and os.path.exists(partial):
+                os.unlink(partial)
+            Message().error_exit(f'{archive} is not written: {exp}')
+        return Message().show_success(f'Cluster configuration is exported to {archive}.')
+
+
+    def import_cluster(self):
+        """
+        Method to replace the whole cluster configuration with the content of an exported file.
+        """
+        Helper().require_rootus()
+        archive = self.args['archive']
+        try:
+            with open(archive, 'r', encoding='utf-8') as export:
+                payload = json.load(export)
+        except (OSError, ValueError) as exp:
+            Message().error_exit(f'{archive} is not imported: {exp}')
+        try:
+            response = Rest().post_raw('config/cluster/import', payload=payload, timeout=TRANSFER_TIMEOUT,
+                                       raise_timeout=True)
+        except requests.exceptions.Timeout:
+            Message().error_exit(f'No answer from the daemon within {TRANSFER_TIMEOUT} seconds. The import may still '
+                                 'be running, kindly check the daemon log before importing again')
+        if response.status_code != 201:
+            Message().error_exit(f'Cluster configuration is not imported: {Helper().answer_message(response)}')
+        return Message().show_success(f'Cluster configuration is imported from {archive}.')

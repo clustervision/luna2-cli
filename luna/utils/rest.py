@@ -42,6 +42,7 @@ from requests.adapters import HTTPAdapter
 import jwt
 import urllib3
 from urllib3.util import Retry
+from urllib3.exceptions import ReadTimeoutError
 from luna.utils.log import Log
 from luna.utils.constant import INI_FILE, TOKEN_FILE, USER_INI_FILE, USER_TOKEN_FILE
 from luna.utils.message import Message
@@ -521,12 +522,25 @@ class Rest():
         return response
 
 
-    def get_raw(self, route=None, uri=None, noexit=False, timeout=None):
+    @staticmethod
+    def read_timeout(error, raise_timeout):
+        """
+        The retrying adapter reports a daemon that did not answer in time as a failed
+        connection. A caller that asked for it gets the read timeout it is.
+        """
+        if raise_timeout and error.args and isinstance(getattr(error.args[0], 'reason', None), ReadTimeoutError):
+            raise requests.exceptions.ReadTimeout(error, request=error.request) from error
+
+
+    def get_raw(self, route=None, uri=None, noexit=False, timeout=None, log_body=True, raise_timeout=False):
         """
         This method is based on REST API's GET method.
         It will fetch the records from Luna 2 Daemon via REST API's.
         A caller whose request is known to be slow to answer may pass its own
-        timeout; the default is the one every other request uses.
+        timeout; the default is the one every other request uses. A caller whose
+        answer holds secrets keeps the body out of the log with log_body=False,
+        and one that has its own words for a daemon that did not answer in time
+        gets the read timeout raised with raise_timeout=True.
         """
         response = False
         daemon_url = f'{self.daemon}/{route}'
@@ -540,10 +554,12 @@ class Rest():
                 timeout=timeout or self.request_timeout,
                 verify=self.security
             )
-            self.logger.debug(f'Response {response.content} & HTTP Code {response.status_code}')
+            body = response.content if log_body else 'not logged'
+            self.logger.debug(f'Response {body} & HTTP Code {response.status_code}')
         except requests.exceptions.SSLError as ssl_loop_error:
             self.logger.debug(f'SSLError => {ssl_loop_error}')
-        except requests.exceptions.ConnectionError:
+        except requests.exceptions.ConnectionError as exp:
+            self.read_timeout(exp, raise_timeout)
             if noexit:
                 Message().show_error(f'Request Timeout while {daemon_url}')
             else:
@@ -551,10 +567,12 @@ class Rest():
         return response
 
 
-    def post_raw(self, route=None, payload=None):
+    def post_raw(self, route=None, payload=None, timeout=None, raise_timeout=False):
         """
         This method is based on REST API's GET method.
         It will fetch the records from Luna 2 Daemon via REST API's.
+        A caller whose request is known to be slow to answer may pass its own timeout,
+        and gets the read timeout raised with raise_timeout=True.
         """
         response = False
         daemon_url = f'{self.daemon}/{route}'
@@ -563,12 +581,13 @@ class Rest():
             response = self.send(
                 'post', daemon_url,
                 json=payload,
-                stream=True,                timeout=self.request_timeout,
+                stream=True,                timeout=timeout or self.request_timeout,
                 verify=self.security
             )
             self.logger.debug(f'Response {response.content} & HTTP Code {response.status_code}')
         except requests.exceptions.SSLError as ssl_loop_error:
             self.logger.debug(f'SSLError => {ssl_loop_error}')
-        except requests.exceptions.ConnectionError:
+        except requests.exceptions.ConnectionError as exp:
+            self.read_timeout(exp, raise_timeout)
             Message().error_exit(f'Request Timeout while {daemon_url}')
         return response

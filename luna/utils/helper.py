@@ -1291,6 +1291,20 @@ class Helper():
             return content.decode(errors='replace') if isinstance(content, bytes) else content
 
 
+    def require_rootus(self):
+        """
+        Stops unless the daemon takes the caller for the controller's own account,
+        which is the only one the cluster and image transfers are meant for.
+        """
+        response = Rest().get_raw('whoami')
+        if response.status_code != 200:
+            Message().error_exit(response, response.status_code)
+        if response.json().get('id') != 0:
+            Message().error_exit('This command is for the controller account only. Kindly run it as root on '
+                                 'the controller, and run luna access logout first when root has logged in '
+                                 'as a person')
+
+
     def loader(self, message=None):
         """
         This method is a loader, will run while transactions happens.
