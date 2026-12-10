@@ -232,8 +232,8 @@ def parser_doc(table: str) -> types.SimpleNamespace:
         "control" : {
             "help": "Control Nodes.",
             "description":  '''\
-                This is a Luna tool fully supporting the APIs. A separate tool named lpower
-                also controls the nodes the same way as luna control.
+                This is a Luna tool fully supporting the APIs. It replaces the separate
+                lpower tool.
             '''
         },
         "monitor" : {
