@@ -173,6 +173,13 @@ def parser_doc(table: str) -> types.SimpleNamespace:
                 cluster interal DNS zone information.
             '''
         },
+        "rack": {
+            "help": "Rack operations.",
+            "description":  '''\
+                Luna rack manages racks and the placement of devices inside them,
+                mirroring the TrinityX OOD Rack View from the command line.
+            '''
+        },
         "group" : {
             "help": "Group operations.",
             "description":  '''\
@@ -300,6 +307,7 @@ def actions(table: str) -> list:
         # catalogue starts disagreeing with itself about the same hardware
         "firmwarecatalog": ["list", "show", "add", "change", "rename", "remove", "status"],
         "otherdev": common_actions,
+        "rack": network_actions + ["place", "unplace", "resize", "orient", "inventory", "pool", "export", "import"],
         "switch" : common_actions + ["listinterface", "showinterface", "changeinterface", "removeinterface", "renameinterface"],
         "control" : ["power", "sel", "chassis", "redfish", "nextboot"],
         "power" : ["on", "off", "status", "reset", "cycle"],
