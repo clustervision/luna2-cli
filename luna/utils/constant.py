@@ -371,7 +371,8 @@ def filter_columns(table: str) -> list:
                           'vlanid', 'vlan_parent', 'bond_mode', 'bond_slaves', 'dhcp'],
         'switchinterface': ['interface', 'mgmt', 'ipaddress', 'ipaddress_ipv6', 'macaddress', 'network'],
         'nodesecrets': ['Node', 'name', 'path', 'owner', 'mode', 'content'],
-        'osimage': ['name', 'path', 'kernelversion', 'distribution', 'osrelease', 'architecture'],
+        'osimage': ['name', 'path', 'kernelversion', 'distribution', 'osrelease', 'architecture',
+                    'lastpacked'],
         'otherdev': ['name', 'network', 'ipaddress', 'macaddress', 'comment'],
         'switch': ['name', 'network', 'oid', 'read', 'ipaddress', 'netboot'],
         'osimagetag': ['osimage', 'name', 'kernelfile', 'initrdfile', 'imagefile', 'path', 'nodes',
@@ -517,7 +518,7 @@ def sortby(table: str) -> list:
             'name', 'path', 'kernelversion', 'distribution', 'osrelease', 'architecture', 'tag',
             'kerneloptions', 'kernelmodules',
             'grab_filesystems', 'grab_exclude',
-            'kernelfile', 'initrdfile', 'imagefile',
+            'kernelfile', 'initrdfile', 'imagefile', 'lastpacked',
             'owners', 'usergroups', 'access',
             'comment'
         ],
@@ -600,7 +601,7 @@ def divider(table=None):
         'node': node_blocks + [f'{field} *' for field in node_blocks],
         'group': group_blocks + [f'{field} *' for field in group_blocks],
         # an osimage has no parent either, so bare names are enough
-        'osimage': ['tag', 'kernelmodules', 'grab_exclude', 'imagefile', 'access'],
+        'osimage': ['tag', 'kernelmodules', 'grab_exclude', 'lastpacked', 'access'],
         # the same three points spacer() grouped on, drawn as rules instead of air
         'network': ['dhcp', 'dhcp_range_end', 'dhcp_range_end_ipv6', 'routes',
                     'dhcp_nodes_only', 'dhcp_link_subnet_ipv6', 'access'],

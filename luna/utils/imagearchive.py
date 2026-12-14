@@ -54,8 +54,8 @@ LBZIP2 = '/usr/bin/lbzip2'
 RECORD = '.config.dat'
 POINTER = '.osimage.dat'
 MOUNTS = '/proc/self/mounts'
-# what the daemon adds to a record for display; neither is a column of the image
-DISPLAY_KEYS = ('assigned_tags', 'tag')
+# what the daemon adds to a record for display; none is a column of the image
+DISPLAY_KEYS = ('assigned_tags', 'tag', 'lastpacked')
 ARTEFACTS = ('imagefile', 'kernelfile', 'initrdfile')
 
 
