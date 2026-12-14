@@ -30,7 +30,8 @@ def _stub_logger():
 
 IMAGES = {
     'compute': {'name': 'compute', 'path': '/trinity/images/compute', 'lastpacked': '2023-11-14 22:13:20'},
-    'fresh': {'name': 'fresh', 'path': '/trinity/images/fresh', 'lastpacked': 'Never'},
+    'fresh': {'name': 'fresh', 'path': '/trinity/images/fresh', 'lastpacked': 'never'},
+    'half': {'name': 'half', 'path': '/trinity/images/half', 'lastpacked': 'incomplete'},
 }
 
 
@@ -59,14 +60,14 @@ def test_the_list_shows_when_each_image_was_packed(listed):
     fields, rows = listed()
     assert 'lastpacked' in fields
     column = [row[fields.index('lastpacked')] for row in rows]
-    assert column == ['2023-11-14 22:13:20', 'Never']
+    assert column == ['2023-11-14 22:13:20', 'never', 'incomplete']
 
 
 def test_an_older_daemon_without_the_key_still_lists(listed):
     images = {name: {k: v for k, v in record.items() if k != 'lastpacked'} for name, record in IMAGES.items()}
     fields, rows = listed(images)
     assert 'lastpacked' in fields
-    assert [row[fields.index('lastpacked')] for row in rows] == ['--NA--', '--NA--']
+    assert [row[fields.index('lastpacked')] for row in rows] == ['--NA--'] * len(IMAGES)
 
 
 def test_an_import_does_not_send_the_pack_time_back():
