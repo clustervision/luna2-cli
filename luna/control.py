@@ -68,6 +68,17 @@ class Control():
         'noidentify': 'Switch Off the identification LED of Node(s)',
     }
 
+    nextboot_help = {
+        'bios': 'Reset Node(s) into the BIOS setup, once',
+        'status': 'Show the next boot override of Node(s)',
+        'clear': 'Clear the next boot override of Node(s), without a reset',
+    }
+
+    redfish_help = {
+        'upload': 'Send content to a Redfish resource on Node(s)',
+        'setting': 'Change properties of a Redfish resource on Node(s)',
+    }
+
     redfish_entry = re.compile(r'\[(?P<log>[^\]]*)\] id=(?P<id>\S+)(?: created=(?P<created>\S+))?'
                                r'(?: severity=(?P<severity>\S+))?(?: name=(?P<name>.*?))?'
                                r'(?: message=(?P<message>.*))?')
@@ -143,13 +154,13 @@ class Control():
         nextboot_parser = control_args.add_parser('nextboot', help='Next Boot Operations')
         nextboot_menu = nextboot_parser.add_subparsers(dest='action')
         for action in actions('nextboot'):
-            action_parser = nextboot_menu.add_parser(action, help=f'Node(s) {action.capitalize()}', usage='%(prog)s [-h] [-v] [node|hostlist]')
+            action_parser = nextboot_menu.add_parser(action, help=self.nextboot_help[action], description=self.nextboot_help[action], usage='%(prog)s [-h] [-v] [node|hostlist]')
             action_parser.add_argument('-v', '--verbose', action='store_true', default=None, help='Verbose Mode')
             action_parser.add_argument('node', help='Node Name or Node Hostlist').completer = Helper().name_completer("node")
         redfish_parser = control_args.add_parser('redfish', help='RedFish Operations')
         redfish_menu = redfish_parser.add_subparsers(dest='action')
         for action in actions('redfish'):
-            action_parser = redfish_menu.add_parser(action, help=f'Node(s) {action.capitalize()}', usage='%(prog)s [-h] [-v] [node|hostlist]')
+            action_parser = redfish_menu.add_parser(action, help=self.redfish_help[action], description=self.redfish_help[action], usage='%(prog)s [-h] [-v] [node|hostlist]')
             action_parser.add_argument('-v', '--verbose', action='store_true', default=None, help='Verbose Mode')
             action_parser.add_argument('node', help='Node Name or Node Hostlist').completer = Helper().name_completer("node")
             action_parser.add_argument('-U', '--uri', help='Redfish resource, e.g. /redfish/v1/Systems/1/Bios')

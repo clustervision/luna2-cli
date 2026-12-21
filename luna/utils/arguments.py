@@ -64,9 +64,9 @@ class Arguments():
         parser.add_argument('-C', '--cipher', type=int,
                             help='IPMI cipher suite, as ipmitool -C takes it. '
                                  '3 (HMAC-SHA1) is the default when unset and what almost '
-                                 'every board accepts; 17 (HMAC-SHA256) is what a hardened '
-                                 'board may require, and it refuses 3 in a way that looks '
-                                 'like a wrong password')
+                                 'every board accepts; 17 (HMAC-SHA256) is for a board that '
+                                 'accepts nothing weaker. Such a board refuses 3 in a way that '
+                                 'looks like a wrong password')
         parser.add_argument('-c', '--comment', action='store_true', help='Comment')
         parser.add_argument('-qc', '--quick-comment', dest='comment',
                                 metavar="File-Path OR In-Line", help='Comment File-Path OR In-Line')
@@ -294,7 +294,7 @@ class Arguments():
             parser.add_argument('-N', '--network', required=True, help='Network ip-address/cidr')
         else:
             parser.add_argument('-N', '--network', help='Network ip-address/cidr')
-            parser.add_argument('-cl', '--clear', metavar=['ipv4', 'ipv6'], help='Clear IPv4 or IPv6 configurations.')
+            parser.add_argument('-cl', '--clear', choices=['ipv4', 'ipv6'], help='Clear IPv4 or IPv6 configurations.')
         parser.add_argument('-g', '--gateway', help='Gateway')
         parser.add_argument('-m', '--gateway_metric', type=int, help='Gateway Metric')
         parser.add_argument('-t', '--type', choices=['ethernet', 'infiniband'], help='Network Type')
