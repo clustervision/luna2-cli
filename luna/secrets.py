@@ -120,7 +120,7 @@ class Secrets():
         change_group = change_parser.add_parser('group', help='Add A Group Secrets')
         change_group.add_argument('name', help='Name of the Group').completer = Helper().name_completer("group")
         change_group.add_argument('secret', help='Name of the Secret')
-        change_group.add_argument('--content', '-c', action='store_true',
+        change_group.add_argument('-c', '--content', action='store_true',
                                   help='Content of the Secret')
         change_group.add_argument('-qc', '--quick-content', dest='content',
                                 metavar="File-Path OR In-Line", help='Content File-Path OR In-Line')

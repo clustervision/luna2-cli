@@ -168,7 +168,7 @@ class Cluster():
         cluster_change.add_argument('-qmnt', '--quick-mounts', dest='mounts',
                                     metavar="File-Path OR In-Line", help='Network mounts YAML/JSON File-Path OR In-Line')
         cluster_change.add_argument('-s', '--security', choices=BOOL_CHOICES,
-                                    metavar=BOOL_META, help='Security')
+                                    metavar=BOOL_META, help='Secure mode: a Node gets its token with its TPM SHA256, not with username and password')
         cluster_change.add_argument('--debug', choices=BOOL_CHOICES,
                                     metavar=BOOL_META, help='Debug Mode')
         return parser

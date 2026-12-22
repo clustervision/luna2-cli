@@ -108,7 +108,7 @@ class Rack():
         Helper().common_list_args(rack_add)
         rack_change = rack_args.add_parser('change', help='Change Rack properties', description='Change Rack properties.')
         rack_change.add_argument('name', help='Rack Name').completer = Helper().name_completer(self.table)
-        rack_change.add_argument('-s', '--size', type=int, help=f'Rack size in U (default {racklayout.DEFAULT_SIZE})')
+        rack_change.add_argument('-s', '--size', type=int, help='Rack size in U')
         rack_change.add_argument('-d', '--order', choices=['ascending', 'descending'],
                                  help='Numbering order: ascending lists U1 at the top, descending at the bottom')
         rack_change.add_argument('-m', '--room', help='Room')
