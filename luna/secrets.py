@@ -478,7 +478,7 @@ class Secrets():
                 Message().error_exit(f'Kindly add the {secret} first in the cluster',
                                      existing.status_code)
             payload = self.cluster_payload()
-            payload = Helper().prepare_payload(f'{self.route}/cluster/{secret}', payload)
+            payload = Helper().prepare_payload(f'{self.route}/cluster', payload)
             request_data = {'config': {self.route: {'cluster': [payload]}}}
             self.logger.debug(f'Payload => {request_data}')
             response = Rest().post_data(self.route, f'cluster/{secret}', request_data)
@@ -519,7 +519,7 @@ class Secrets():
                 self.args['name'] = self.args['secret']
                 self.args.pop('secret', None)
                 pre_payload = {entity_name: [self.args], 'name': self.args['name']}
-                payload = Helper().prepare_payload(f'{self.route}/{uri}', pre_payload)
+                payload = Helper().prepare_payload(f'{self.route}/{entity}/{entity_name}', pre_payload)
                 payload.pop('name', None)
                 if payload:
                     request_data = {'config': {self.route: {entity: payload}}}
@@ -545,8 +545,7 @@ class Secrets():
             payload = self.cluster_payload()
             newsecretname = payload.pop('newsecretname')
             if payload.get('content'):
-                payload['name'] = newsecretname
-                content = Helper().prepare_payload(f'{self.route}/cluster/{secret}', payload)
+                content = Helper().prepare_payload(f'{self.route}/cluster', payload)
                 payload['content'] = content['content']
             payload['name'] = secret
             payload['newsecretname'] = newsecretname
@@ -569,8 +568,9 @@ class Secrets():
                 self.args.pop(remove, None)
             tmp_payload = self.args
             if tmp_payload['content']:
-                tmp_payload['name'] = tmp_payload['newsecretname']
-                content = Helper().prepare_payload(f'{self.route}/{uri}', tmp_payload)
+                # the editor opens on the secret that is cloned
+                tmp_payload['name'] = tmp_payload['secret']
+                content = Helper().prepare_payload(f'{self.route}/{entity}/{entity_name}', tmp_payload)
                 tmp_payload['content'] = content['content']
             else:
                 # -c not given: say nothing about the content rather than sending the
